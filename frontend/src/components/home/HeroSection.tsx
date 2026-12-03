@@ -123,9 +123,9 @@ export default function HeroSection() {
   return (
     <section
       aria-label="Featured Machinery Showcase"
-      className="w-full bg-white pt-4 pb-2"
+      className="w-full bg-white pt-3 sm:pt-4 pb-2"
     >
-      <div className="max-w-7xl mx-auto px-4">
+      <div className="w-full px-3 sm:px-4">
         <div
           className="relative rounded-2xl overflow-hidden shadow-lg border border-black/10 transition-colors duration-700"
           style={{ backgroundColor: HERO_SLIDES[currentIndex].bgColor }}
@@ -161,7 +161,7 @@ export default function HeroSection() {
                 </div>
 
                 {/* Foreground Content */}
-                <div className="relative z-10 px-5 sm:px-10 lg:px-14 pt-6 pb-14 md:py-10 lg:py-12 md:min-h-[390px] lg:min-h-[430px] flex flex-col justify-center">
+                <div className="relative z-10 px-5 sm:px-10 lg:px-14 xl:px-16 pt-6 pb-14 md:py-10 lg:py-12 md:min-h-[390px] lg:min-h-[430px] xl:min-h-[460px] flex flex-col justify-center">
                   <div className="max-w-md lg:max-w-lg">
                     {/* Status Pill */}
                     <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-xs border border-white/20 mb-3 md:mb-4">
