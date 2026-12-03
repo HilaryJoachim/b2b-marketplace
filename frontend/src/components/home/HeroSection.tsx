@@ -31,9 +31,9 @@ const HERO_SLIDES: HeroSlide[] = [
   {
     id: 1,
     badge: "New Arrival",
-    titleTop: "Eco-Friendly",
-    titleHighlight: "Hot Press",
-    titleBottom: "Moulding Lines",
+    titleTop: "FiberFormer™",
+    titleHighlight: "Semi Automatic",
+    titleBottom: "Production",
     subtitle:
       "High-efficiency 3-station pulp moulding systems engineered for cup carriers, biodegradable tableware, and industrial packaging.",
     ctaLabel: "Explore Machinery",
