@@ -82,7 +82,7 @@ export default function FeaturedCategoryGrid({
 
   return (
     <section
-      className="max-w-7xl mx-auto px-4 pt-8 pb-2"
+      className="w-full px-3 sm:px-4 pt-8 pb-2"
       aria-label="Featured Category Grid"
     >
       <div className="flex items-end justify-between mb-5">

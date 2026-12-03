@@ -2,7 +2,7 @@ import Link from "next/link";
 
 export default function PromoBannersSection() {
   return (
-    <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-12 pb-4" aria-label="Featured Machinery Promotions">
+    <section className="w-full px-3 sm:px-4 pt-12 pb-4" aria-label="Featured Machinery Promotions">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left Main Featured Banner */}
         <div className="lg:col-span-8 relative rounded-2xl overflow-hidden shadow-md min-h-[290px] sm:min-h-[340px] flex items-center bg-[#c8430b] group">

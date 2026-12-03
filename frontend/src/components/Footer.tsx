@@ -79,7 +79,7 @@ export default function Footer() {
 
   return (
     <footer id="contact" className="bg-[#081427] text-gray-300 border-t border-white/10">
-      <div className="max-w-7xl mx-auto px-6 pt-12 pb-6">
+      <div className="w-full px-4 sm:px-6 lg:px-8 pt-12 pb-6">
         {/* 5-Column Directory Grid with Subtle Vertical Dividers */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-0">
           {/* Column 1: Brand Info & Social Circles */}

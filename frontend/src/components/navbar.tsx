@@ -28,7 +28,7 @@ const Navbar = () => {
     <header className="w-full bg-white sticky top-0 z-50 shadow-sm">
       {/* Top Utility Bar */}
       <div className="hidden md:block bg-[#084C41] text-white border-b border-[#05342a]">
-        <div className="max-w-7xl mx-auto px-4 h-9 flex items-center justify-between text-[11px]">
+        <div className="w-full px-3 sm:px-4 h-9 flex items-center justify-between text-[11px]">
           <div className="w-36 hidden lg:block" />
 
           <p className="font-bold text-white tracking-wide text-center">
@@ -48,7 +48,7 @@ const Navbar = () => {
 
       {/* Main Header Bar */}
       <nav className="border-b border-gray-100 bg-white">
-        <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-2 sm:gap-3">
+        <div className="w-full px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 sm:gap-3">
           {/* Logo + Category Dropdown */}
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
             <Link href="/" className="flex items-center shrink-0" aria-label="Go to homepage">

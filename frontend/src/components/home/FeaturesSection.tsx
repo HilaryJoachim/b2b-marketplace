@@ -40,7 +40,7 @@ const FEATURES = [
 export default function FeaturesSection() {
   return (
     <section className="py-16 sm:py-20 bg-[#f6f7f9]" id="features">
-      <div className="max-w-7xl mx-auto px-6 sm:px-8">
+      <div className="w-full px-6 sm:px-8">
         {/* Section Heading + 4 Colored Dots */}
         <div className="text-center mb-14">
           <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight !text-gray-900">

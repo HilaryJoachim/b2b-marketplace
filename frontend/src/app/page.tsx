@@ -72,7 +72,7 @@ function HomeContent() {
       />
 
       {/* Full-Width Products Grid */}
-      <div className="w-full max-w-7xl mx-auto px-4 mt-8">
+      <div className="w-full px-3 sm:px-4 mt-8">
         <main className="w-full">
           <section id="products" className="scroll-mt-24 pt-2 pb-8">
             <div className="mb-6">

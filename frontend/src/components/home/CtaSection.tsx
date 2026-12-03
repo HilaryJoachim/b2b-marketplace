@@ -4,7 +4,7 @@ import { ArrowRight } from "lucide-react";
 export default function CtaSection() {
   return (
     <section
-      className="max-w-7xl mx-auto px-4 sm:px-6 pt-10 pb-4"
+      className="w-full px-3 sm:px-4 pt-10 pb-4"
       aria-label="Seller Registration Promotion"
     >
       <div className="relative rounded-2xl overflow-hidden shadow-xl bg-[#3A1072] min-h-[290px] md:min-h-[320px] flex flex-col md:flex-row">
