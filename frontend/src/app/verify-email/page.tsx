@@ -81,8 +81,12 @@ function VerifyEmailContent() {
     }
 
     if (verifiedUser) {
-      if (registerSupplier) {
-        await registerSupplier(verifiedUser, password);
+      const result = await registerSupplier(verifiedUser, password);
+      if (!result.success) {
+        setPasswordError(
+          result.error || 'Could not activate seller account with this email.'
+        );
+        return;
       }
       setStatus('success');
       setTimeout(() => {

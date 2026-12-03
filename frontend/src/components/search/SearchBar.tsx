@@ -113,9 +113,28 @@ export default function SearchBar() {
     inputRef.current?.focus();
   }, []);
 
+  const handleSubmitSearch = useCallback(() => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    setIsOpen(false);
+    setHighlightedIndex(-1);
+    inputRef.current?.blur();
+    router.push(`/?q=${encodeURIComponent(trimmed)}#products`);
+  }, [query, router]);
+
   // ── Keyboard navigation ──
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (isOpen && highlightedIndex >= 0 && highlightedIndex < results.length) {
+          handleSelect(results[highlightedIndex]);
+        } else {
+          handleSubmitSearch();
+        }
+        return;
+      }
+
       if (!isOpen || results.length === 0) {
         if (e.key === "Escape") {
           setIsOpen(false);
@@ -137,12 +156,6 @@ export default function SearchBar() {
             prev > 0 ? prev - 1 : results.length - 1
           );
           break;
-        case "Enter":
-          e.preventDefault();
-          if (highlightedIndex >= 0 && highlightedIndex < results.length) {
-            handleSelect(results[highlightedIndex]);
-          }
-          break;
         case "Escape":
           e.preventDefault();
           setIsOpen(false);
@@ -151,7 +164,7 @@ export default function SearchBar() {
           break;
       }
     },
-    [isOpen, results, highlightedIndex, handleSelect]
+    [isOpen, results, highlightedIndex, handleSelect, handleSubmitSearch]
   );
 
   // ── Click-outside ──
@@ -194,12 +207,8 @@ export default function SearchBar() {
 
   return (
     <div ref={containerRef} className="relative w-full max-w-lg">
-      {/* Input Wrapper */}
-      <div className="relative">
-        <Search
-          className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
-          size={18}
-        />
+      {/* Pill Input Wrapper */}
+      <div className="relative flex items-center">
         <input
           ref={inputRef}
           type="text"
@@ -209,23 +218,35 @@ export default function SearchBar() {
             if (debouncedQuery.trim().length > 0) setIsOpen(true);
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Search for products, suppliers..."
-          className="w-full pl-10 pr-9 py-2.5 border border-gray-300 rounded-xl text-sm bg-white text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#F36A1B]/40 focus:border-[#F36A1B] transition-all duration-200"
+          placeholder="Search machinery, suppliers..."
+          className="w-full pl-3.5 sm:pl-5 pr-16 sm:pr-20 py-2 sm:py-2.5 border border-gray-200 rounded-full text-xs sm:text-sm bg-gray-50/50 focus:bg-white text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#F36A1B]/25 focus:border-gray-300 transition-all duration-200 shadow-2xs"
           aria-label="Search products"
           aria-expanded={showDropdown}
           aria-autocomplete="list"
           role="combobox"
         />
+
         {/* Clear Button */}
         {query.length > 0 && (
           <button
+            type="button"
             onClick={handleClear}
-            className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
+            className="absolute right-12 top-1/2 -translate-y-1/2 p-1 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
             aria-label="Clear search"
           >
-            <X size={15} />
+            <X size={14} />
           </button>
         )}
+
+        {/* Circular Brand Orange Search Button */}
+        <button
+          type="button"
+          onClick={handleSubmitSearch}
+          aria-label="Submit search"
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-[#F36A1B] hover:bg-[#d95a12] text-white flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
+        >
+          <Search size={15} strokeWidth={2.25} />
+        </button>
       </div>
 
       {/* Dropdown */}

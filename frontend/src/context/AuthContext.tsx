@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { supabase } from "@/utils/supabase/client";
+import { checkEmailRole } from "@/lib/authRoleCheck";
 
 // ── Types ──────────────────────────────────────────
 export interface User {
@@ -114,44 +115,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       const userId = session.user.id;
-      const email = session.user.email || '';
+      const email = (session.user.email || '').trim().toLowerCase();
       const userMeta = session.user.user_metadata;
 
-      // 1. Check if user is registered in buyers table
-      const { data: buyerData } = await supabase
-        .from('buyers')
-        .select('*')
-        .eq('id', userId)
-        .maybeSingle();
-
-      if (buyerData) {
-        // Confirmed buyer profile exists!
-        fetchProfile(userId, email, userMeta, buyerData);
-        return;
-      }
-
-      // 2. If not in buyers table, check if this is an explicit supplier role
+      // 1. If explicitly a supplier session, never hydrate as a buyer
       if (userMeta?.role === 'supplier') {
         setUser(null);
         setIsLoading(false);
         return;
       }
 
-      // 3. Double check suppliers table
-      const { data: supplierData } = await supabase
-        .from('suppliers')
-        .select('id')
-        .eq('id', userId)
-        .maybeSingle();
+      // 2. Check both buyers and suppliers tables by UUID / email
+      const [buyerRes, supplierByIdRes, roleStatus] = await Promise.all([
+        supabase.from('buyers').select('*').eq('id', userId).maybeSingle(),
+        supabase.from('suppliers').select('id').eq('id', userId).maybeSingle(),
+        checkEmailRole(supabase, email),
+      ]);
 
-      if (supplierData) {
-        // Pure supplier session without a buyer profile
+      // Pure supplier session without a buyer record must never access buyer state
+      if ((supplierByIdRes.data || roleStatus.isSupplier) && !buyerRes.data) {
         setUser(null);
         setIsLoading(false);
         return;
       }
 
-      // 4. Default: User logged in via buyer flow (e.g. OTP)
+      if (buyerRes.data) {
+        // Confirmed buyer profile exists!
+        fetchProfile(userId, email, userMeta, buyerRes.data);
+        return;
+      }
+
+      // 3. Default: User logged in via buyer flow (e.g. OTP)
       fetchProfile(userId, email, userMeta);
     };
 
@@ -176,46 +170,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // ── OTP Logic ──
   const checkUserExists = useCallback(async (email: string): Promise<boolean> => {
     const cleanEmail = email.trim().toLowerCase();
+    const { isBuyer, isSupplier } = await checkEmailRole(supabase, cleanEmail);
 
-    // Check if email exists in either buyers or suppliers using a secure RPC function
-    const { data, error } = await supabase.rpc('check_email_exists', { p_email: cleanEmail });
-    
-    if (error) {
-      console.error("Error checking email:", error);
-      // Fallback: check buyers table directly
-      const { data: buyerRow } = await supabase
-        .from('buyers')
-        .select('id')
-        .ilike('email', cleanEmail)
-        .maybeSingle();
-      return !!buyerRow;
-    }
-    
-    // If the email is registered as a buyer (in auth.users or buyers table),
-    // they are an existing buyer! Proceed with OTP login.
-    if (data?.is_buyer) {
-      return true;
+    // Strictly block seller-registered emails from opening or using a buyer account
+    if (isSupplier && !isBuyer) {
+      throw new Error(
+        "This email is registered as a seller account. Seller emails cannot be used for buyer accounts. Please use a different email or Supplier Login."
+      );
     }
 
-    // Only throw if they are strictly registered as a supplier and NOT as a buyer
-    if (data?.is_supplier && !data?.is_buyer) {
-      throw new Error("This email is registered as a seller account. Please use the Supplier Login.");
-    }
-
-    // New user
-    return false;
+    return isBuyer;
   }, []);
 
   const requestOTP = useCallback(
     async (email: string, userData?: Partial<User>): Promise<{ success: boolean; error?: string }> => {
       try {
+        const cleanEmail = email.trim().toLowerCase();
+        const { isBuyer, isSupplier } = await checkEmailRole(supabase, cleanEmail);
+
+        if (isSupplier && !isBuyer) {
+          return {
+            success: false,
+            error: "This email is registered as a seller account and cannot be used to open or access a buyer account.",
+          };
+        }
+
         if (userData) {
           // Store new user data temporarily to insert after verification
-          setTempUserData(prev => ({ ...prev, [email.toLowerCase()]: userData }));
+          setTempUserData(prev => ({ ...prev, [cleanEmail]: userData }));
         }
 
         const { error } = await supabase.auth.signInWithOtp({
-          email: email,
+          email: cleanEmail,
         });
 
         if (error) {
@@ -233,7 +219,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const verifyOTP = useCallback(
     async (email: string, code: string): Promise<{ success: boolean; error?: string }> => {
       try {
-        const normalizedEmail = email.toLowerCase();
+        const normalizedEmail = email.trim().toLowerCase();
+        const preCheck = await checkEmailRole(supabase, normalizedEmail);
+
+        if (preCheck.isSupplier && !preCheck.isBuyer) {
+          return {
+            success: false,
+            error: "This email is registered as a seller account and cannot be used as a buyer account.",
+          };
+        }
         
         const { data: authData, error: authError } = await supabase.auth.verifyOtp({
           email: normalizedEmail,
@@ -245,14 +239,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return { success: false, error: authError?.message || "Invalid or expired verification code." };
         }
 
-        // Successfully verified. Let's ensure they are in the `buyers` table.
+        // Successfully verified. Let's ensure they are NOT a pure supplier and ensure they are in `buyers`.
         const userId = authData.user.id;
-        
-        const { data: existingBuyer } = await supabase
-          .from('buyers')
-          .select('*')
-          .eq('id', userId)
-          .single();
+        const userMeta = authData.user.user_metadata;
+
+        const [{ data: existingBuyer }, { data: existingSupplier }] = await Promise.all([
+          supabase.from('buyers').select('*').eq('id', userId).maybeSingle(),
+          supabase.from('suppliers').select('id').eq('id', userId).maybeSingle(),
+        ]);
+
+        if ((existingSupplier || userMeta?.role === 'supplier') && !existingBuyer) {
+          await supabase.auth.signOut();
+          setUser(null);
+          return {
+            success: false,
+            error: "This email is registered as a seller account and cannot be used as a buyer account.",
+          };
+        }
 
         let finalUser: User;
 

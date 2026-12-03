@@ -24,14 +24,17 @@ export default function SupplierDashboardLayout({
 
   if (isSupplierLoading || !supplierUser) {
     return (
-      <div className="min-h-screen bg-[#f5f7fa] flex items-center justify-center">
+      <div
+        suppressHydrationWarning
+        className="min-h-screen bg-[#f5f7fa] flex items-center justify-center"
+      >
         <Loader2 className="w-8 h-8 animate-spin text-[#f36a1b]" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f7fa] flex flex-col font-sans">
+    <div suppressHydrationWarning className="min-h-screen bg-[#f5f7fa] flex flex-col font-sans">
       <SupplierNavbar />
       <div className="flex flex-1 overflow-hidden">
         <SupplierSidebar />

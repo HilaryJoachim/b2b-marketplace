@@ -20,6 +20,11 @@ import {
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/utils/supabase/client';
+import {
+  getSeenSellerCounts,
+  getUnreadCountForLead,
+  markLeadSellerMessagesSeen,
+} from '@/lib/buyerNotifications';
 
 export default function BuyerMessagesPage() {
   return (
@@ -36,6 +41,18 @@ function BuyerMessagesContent() {
 
   const [activeTab, setActiveTab] = useState('All');
   const [selectedChatId, setSelectedChatId] = useState<string | number | null>(null);
+  const selectedChatIdRef = useRef<string | number | null>(null);
+  const hasAutoSelectedRef = useRef(false);
+  const prevChatIdRef = useRef<string | number | null>(null);
+  const prevMsgCountRef = useRef<number>(0);
+
+  const selectChat = (id: string | number | null) => {
+    selectedChatIdRef.current = id;
+    setSelectedChatId(id);
+    if (id) {
+      hasAutoSelectedRef.current = true;
+    }
+  };
   
   const [chats, setChats] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -97,8 +114,17 @@ function BuyerMessagesContent() {
       const { data, error } = await query;
 
       if (data && data.length > 0) {
+        const seenMap = getSeenSellerCounts(buyerEmail);
         const mappedChats = data.map((lead: any) => {
           const msgs = parseMessages(lead);
+          const sellerCount = msgs.filter((m: any) => m && m.sender === 'seller').length;
+          const isCurrentlyOpen = String(selectedChatIdRef.current) === String(lead.id);
+          if (isCurrentlyOpen) {
+            markLeadSellerMessagesSeen(buyerEmail, lead.id, sellerCount);
+          }
+          const unreadCount = isCurrentlyOpen
+            ? 0
+            : getUnreadCountForLead(seenMap, lead.id, sellerCount);
           const supplierName = lead.suppliers?.company_name || lead.suppliers?.name || 'Verified Supplier';
 
           return {
@@ -108,7 +134,8 @@ function BuyerMessagesContent() {
             supplierEmail: lead.suppliers?.email || 'supplier@marketplace.com',
             supplierPhone: lead.suppliers?.phone || 'Contact via chat',
             date: new Date(lead.created_at).toLocaleDateString(),
-            unreadCount: 0,
+            unreadCount,
+            sellerCount,
             snippet: msgs[msgs.length - 1]?.content || 'Inquiry sent',
             messages: msgs
           };
@@ -116,11 +143,11 @@ function BuyerMessagesContent() {
 
         setChats(mappedChats);
 
-        // Auto select on desktop or queryChatId
-        if (queryChatId) {
-          setSelectedChatId(queryChatId);
-        } else if (!selectedChatId && mappedChats.length > 0 && typeof window !== 'undefined' && window.innerWidth >= 768) {
-          setSelectedChatId(mappedChats[0].id);
+        // Auto select ONCE on desktop or queryChatId
+        if (queryChatId && !hasAutoSelectedRef.current) {
+          selectChat(queryChatId);
+        } else if (!selectedChatIdRef.current && !hasAutoSelectedRef.current && mappedChats.length > 0 && typeof window !== 'undefined' && window.innerWidth >= 768) {
+          selectChat(mappedChats[0].id);
         }
       } else {
         setChats([]);
@@ -133,6 +160,7 @@ function BuyerMessagesContent() {
   };
 
   useEffect(() => {
+    hasAutoSelectedRef.current = false;
     fetchChats();
 
     // Subscribe to live Realtime updates on leads table for instant message delivery
@@ -150,13 +178,40 @@ function BuyerMessagesContent() {
     };
   }, [user?.email, queryChatId]);
 
+  const selectedChat = chats.find(c => String(c.id) === String(selectedChatId));
+
+  // Mark currently viewed chat's seller replies as read so the notification bell updates
   useEffect(() => {
-    if (messagesEndRef.current) {
+    if (!selectedChat) return;
+    const buyerEmail =
+      user?.email ||
+      (typeof window !== 'undefined' ? localStorage.getItem('kifaru_buyer_email') : null);
+    if (!buyerEmail) return;
+    const sellerCount = (selectedChat.messages || []).filter(
+      (m: any) => m && m.sender === 'seller'
+    ).length;
+    markLeadSellerMessagesSeen(buyerEmail, selectedChat.id, sellerCount);
+    if (selectedChat.unreadCount > 0) {
+      setChats((prev) =>
+        prev.map((c) =>
+          String(c.id) === String(selectedChat.id) ? { ...c, unreadCount: 0 } : c
+        )
+      );
+    }
+  }, [selectedChatId, selectedChat?.messages?.length, user?.email]);
+
+  useEffect(() => {
+    const currentMsgCount = selectedChat?.messages?.length || 0;
+    const switchedChat = String(prevChatIdRef.current) !== String(selectedChatId);
+    const hasNewMessages = currentMsgCount > prevMsgCountRef.current;
+
+    if (messagesEndRef.current && (switchedChat || hasNewMessages)) {
       messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [selectedChatId, chats]);
 
-  const selectedChat = chats.find(c => String(c.id) === String(selectedChatId));
+    prevChatIdRef.current = selectedChatId;
+    prevMsgCountRef.current = currentMsgCount;
+  }, [selectedChatId, selectedChat?.messages?.length]);
 
   const filteredChats = chats.filter(chat => {
     if (activeTab === 'Unread') return chat.unreadCount > 0;
@@ -282,7 +337,7 @@ function BuyerMessagesContent() {
               return (
                 <div 
                   key={chat.id}
-                  onClick={() => setSelectedChatId(chat.id)}
+                  onClick={() => selectChat(chat.id)}
                   className={`p-4 border-b border-gray-100 cursor-pointer transition-colors flex gap-3 hover:bg-gray-50 ${
                     isSelected ? 'bg-orange-50/50 border-l-4 border-l-[#f36a1b]' : 'bg-white'
                   }`}
@@ -320,18 +375,25 @@ function BuyerMessagesContent() {
       </div>
 
       {/* Right Pane: Chat / Empty State */}
-      <div className={`${selectedChatId ? 'flex' : 'hidden md:flex'} flex-1 flex-col relative bg-[#f5f7fa] overflow-hidden`}>
+      <div
+        className={`${selectedChatId ? 'flex' : 'hidden md:flex'} flex-1 flex-col relative bg-[#efeae2] overflow-hidden`}
+        style={{
+          backgroundImage: "url('/images/whatsapp-chat-bg.jpg')",
+          backgroundRepeat: 'repeat',
+          backgroundSize: '420px auto',
+        }}
+      >
         
         {selectedChat ? (
           // Active Chat View
-          <div className="relative z-10 flex flex-col h-full w-full max-w-4xl mx-auto border-l border-r border-gray-200/70 bg-white/70 backdrop-blur-sm shadow-xs">
+          <div className="relative z-10 flex flex-col h-full w-full max-w-4xl mx-auto border-l border-r border-stone-200/80 shadow-xs">
             
             {/* Chat Header & Supplier Details */}
             <div className="bg-white border-b border-gray-200 px-4 sm:px-6 py-3 sm:py-4 shrink-0 flex items-center justify-between z-20 shadow-xs">
               <div className="flex items-center gap-2 sm:gap-4">
                 <button
                   type="button"
-                  onClick={() => setSelectedChatId(null)}
+                  onClick={() => selectChat(null)}
                   className="md:hidden p-2 -ml-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg shrink-0 cursor-pointer"
                   aria-label="Back to conversations list"
                 >
@@ -367,10 +429,17 @@ function BuyerMessagesContent() {
             </div>
 
             {/* Chat History */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+            <div
+              className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#efeae2]"
+              style={{
+                backgroundImage: "url('/images/whatsapp-chat-bg.jpg')",
+                backgroundRepeat: 'repeat',
+                backgroundSize: '420px auto',
+              }}
+            >
               
               <div className="flex justify-center mb-4">
-                <div className="bg-emerald-50 text-emerald-800 border border-emerald-100 text-xs px-4 py-2 rounded-full flex items-center shadow-xs">
+                <div className="bg-white/90 text-emerald-900 border border-emerald-200/80 text-xs px-4 py-2 rounded-full flex items-center shadow-xs backdrop-blur-xs">
                   <Info className="w-4 h-4 mr-2 text-emerald-600" />
                   You are chatting directly with {selectedChat.name}. Inquiries and quotes are recorded.
                 </div>
@@ -383,7 +452,7 @@ function BuyerMessagesContent() {
                   <div key={msg.id} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
                     
                     {/* Sender Name & Timestamp */}
-                    <span className="text-[10px] text-gray-400 font-medium mb-1 px-1">
+                    <span className="text-[10px] text-gray-600 font-medium mb-1 px-1">
                       {isMe ? 'You (Buyer)' : selectedChat.name} &bull; {msg.timestamp}
                     </span>
                     

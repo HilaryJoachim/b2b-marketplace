@@ -4,7 +4,8 @@ import React from "react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import Link from "next/link";
-import { Search, ChevronDown, ScanLine } from "lucide-react";
+import { Search } from "lucide-react";
+import BuyerNotificationBell from "@/components/buyer/BuyerNotificationBell";
 
 export default function BuyerNavbar() {
   const router = useRouter();
@@ -60,6 +61,7 @@ export default function BuyerNavbar() {
 
         {/* Right: Actions */}
         <div className="shrink-0 flex items-center gap-3">
+          <BuyerNotificationBell variant="dark" />
           <Link href="/">
             <button className="bg-white text-[#002d1b] font-bold px-4 py-2 rounded shadow-sm hover:bg-gray-100 transition-colors cursor-pointer">
               Marketplace

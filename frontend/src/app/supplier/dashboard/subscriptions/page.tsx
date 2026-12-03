@@ -1,8 +1,69 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Check, Star, ShieldCheck, Rocket, Info, ChevronRight, Zap, X } from 'lucide-react';
+import { Check, Star, ShieldCheck, Info, ChevronRight, X } from 'lucide-react';
 import Link from 'next/link';
+
+function HeroBoostIcon({ className = "w-14 h-14" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 64 64"
+      fill="none"
+      className={className}
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      {/* Blue Circular Badge */}
+      <circle cx="32" cy="32" r="30" fill="#3B8AD1" />
+
+      {/* Head */}
+      <circle cx="38" cy="21" r="4" fill="#FFFFFF" />
+
+      {/* Raised Arm */}
+      <path
+        d="M36.5 27.5L49 20"
+        stroke="#FFFFFF"
+        strokeWidth="4.2"
+        strokeLinecap="round"
+      />
+
+      {/* Torso & Straight Leg */}
+      <path
+        d="M36.5 27.5L22.5 46"
+        stroke="#FFFFFF"
+        strokeWidth="5"
+        strokeLinecap="round"
+      />
+
+      {/* Bent Foreleg */}
+      <path
+        d="M33 34.5L36.5 38.5L31 45.5"
+        stroke="#FFFFFF"
+        strokeWidth="4.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Hand on Hip */}
+      <path
+        d="M34 28.5L27.5 32.5L32 36"
+        stroke="#FFFFFF"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Flowing Cape */}
+      <path
+        d="M32.5 26.5C25 25.5 20 31.5 16 39.5L24 39.2"
+        stroke="#FFFFFF"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 export default function SubscriptionsPage() {
   const [isYearly, setIsYearly] = useState(false);
@@ -162,7 +223,7 @@ export default function SubscriptionsPage() {
           <div className="flex-1 space-y-4 mb-8 relative z-10 text-sm">
             <FeatureItem text="100+ product listings" dark bold />
             <FeatureItem text="Highest search priority" dark />
-            <FeatureItem text="10 featured products" dark />
+            <FeatureItem text="5 featured products" dark />
             <FeatureItem text="Priority access to buyer RFQs" dark />
             <FeatureItem text="Dedicated account manager" dark />
             <FeatureItem text="Premium supplier profile" dark />
@@ -185,61 +246,38 @@ export default function SubscriptionsPage() {
       </div>
 
       {/* Revenue Boosters (Add-ons) Section */}
-      <div className="mt-12 max-w-4xl mx-auto pb-12">
+      <div className="mt-12 w-full pb-12">
         <div className="text-center mb-8">
           <span className="bg-orange-100 text-[#f36a1b] px-4 py-1.5 rounded-full text-xs font-bold tracking-wider uppercase mb-4 inline-block">
             Maximize Sales
           </span>
           <h2 className="text-2xl font-bold text-[#002d1b]">Boost Your Visibility</h2>
-          <p className="text-gray-500 mt-3 max-w-xl mx-auto text-sm md:text-base">Stand out from the competition with our powerful add-ons designed to drive targeted traffic directly to your profile and products.</p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Featured Product */}
-          <div className="bg-white border-2 border-orange-100 rounded-3xl p-6 shadow-sm hover:shadow-md transition-all duration-300">
-            <div className="flex flex-col h-full">
-              <div className="w-12 h-12 bg-orange-50 rounded-xl flex items-center justify-center mb-4">
-                <Rocket className="w-6 h-6 text-[#f36a1b]" />
-              </div>
-              
-              <h4 className="font-bold text-[#002d1b] text-xl mb-2">Feature a Product</h4>
-              <p className="text-gray-600 text-xs leading-relaxed mb-8 flex-1">
-                Pin your best-selling products to the top of search results in their specific category. Maximize eyes on your inventory and dramatically increase buyer inquiries.
-              </p>
-              
-              <div className="flex items-center justify-between mt-auto">
-                <div>
-                  <span className="font-extrabold text-3xl text-[#002d1b]">$30</span>
-                  <span className="text-gray-500 text-xs font-medium ml-1">/mo per product</span>
-                </div>
-                <button className="bg-[#f36a1b] text-white px-4 py-2.5 rounded-lg font-bold text-sm shadow-sm hover:bg-[#d95a12] transition-colors text-center">
-                  Buy Boost
-                </button>
-              </div>
-            </div>
-          </div>
+        {/* Compact Hero Section Banner Ads Card */}
+        <div className="max-w-3xl mx-auto bg-white border-2 border-orange-100 rounded-2xl px-6 py-5 shadow-sm hover:shadow-md transition-all duration-300">
+          <div className="flex flex-col items-center text-center gap-3">
+            <HeroBoostIcon className="w-11 h-11 shrink-0 drop-shadow-xs" />
 
-          {/* Featured Company */}
-          <div className="bg-white border-2 border-emerald-100 rounded-3xl p-6 shadow-sm hover:shadow-md transition-all duration-300">
-            <div className="flex flex-col h-full">
-              <div className="w-12 h-12 bg-emerald-50 rounded-xl flex items-center justify-center mb-4">
-                <Zap className="w-6 h-6 text-emerald-600" />
-              </div>
-              
-              <h4 className="font-bold text-[#002d1b] text-xl mb-2">Featured Company</h4>
-              <p className="text-gray-600 text-xs leading-relaxed mb-8 flex-1">
-                Dominate your niche. Your company profile will appear prominently across its main categories and on the homepage, establishing you as a top-tier supplier.
+            <div className="max-w-xl">
+              <h4 className="font-bold text-[#002d1b] text-lg sm:text-xl mb-1">
+                Hero Section Banner Ads
+              </h4>
+              <p className="text-gray-600 text-xs sm:text-[13px] leading-relaxed">
+                Spotlight your flagship product right on the homepage hero banner for maximum first-impression visibility. Capture instant buyer attention and drive high-intent inquiries straight to your listing.
               </p>
-              
-              <div className="flex items-center justify-between mt-auto">
-                <div>
-                  <span className="font-extrabold text-3xl text-[#002d1b]">$50</span>
-                  <span className="text-gray-500 text-xs font-medium ml-1">/mo</span>
-                </div>
-                <button className="bg-[#002d1b] text-white px-4 py-2.5 rounded-lg font-bold text-sm shadow-sm hover:bg-gray-800 transition-colors text-center">
-                  Buy Boost
-                </button>
+            </div>
+
+            <div className="flex flex-col items-center justify-center gap-3 pt-1">
+              <div>
+                <span className="font-extrabold text-2xl sm:text-3xl text-[#002d1b]">$30</span>
+                <span className="text-gray-500 text-xs font-medium ml-1">
+                  /mo per banner
+                </span>
               </div>
+              <button className="bg-[#f36a1b] text-white px-6 py-2 rounded-lg font-bold text-xs sm:text-sm shadow-sm hover:bg-[#d95a12] transition-colors text-center cursor-pointer whitespace-nowrap">
+                Buy Boost
+              </button>
             </div>
           </div>
         </div>
@@ -281,7 +319,7 @@ export default function SubscriptionsPage() {
                   <FeatureItem text="100+ product listings" bold />
                   <FeatureItem text="Everything in Business" bold />
                   <FeatureItem text="Highest search priority" />
-                  <FeatureItem text="10 featured products" />
+                  <FeatureItem text="5 featured products" />
                   <FeatureItem text="Priority access to buyer RFQs" />
                   <FeatureItem text="Advanced buyer/lead analytics" />
                   <FeatureItem text="Advanced product performance reports" />

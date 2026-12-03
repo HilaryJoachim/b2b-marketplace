@@ -23,6 +23,12 @@ export interface Product {
     location: string;
     logo_url: string;
     created_at: string;
+    phone?: string;
+    email?: string;
+    description?: string;
+    export_countries?: string[];
+    main_products?: string;
+    years_in_business?: number;
   };
   description?: string;
   unit?: string;
@@ -55,6 +61,7 @@ export interface SupplierData {
   mainProducts: string;
   description: string;
   email?: string;
+  phone?: string;
 }
 
 // ── Mock Supplier Data ──
@@ -66,6 +73,8 @@ const suppliers: SupplierData[] = [
     country: "Kenya",
     countryFlag: "🇰🇪",
     city: "Nairobi",
+    phone: "+254700000000",
+    email: "info@kifarutrade.com",
     verified: true,
     factoryVerified: true,
     tradeAssurance: true,
@@ -90,6 +99,38 @@ export function getSupplierByName(name: string): SupplierData | undefined {
 
 export function getDefaultSupplier(): SupplierData {
   return suppliers[0];
+}
+
+/** Resolves years in business and derived founding year from explicit supplier input or account creation date. */
+export function resolveSupplierExperience(
+  explicitYears?: number | null,
+  createdAt?: string,
+  fallbackYears: number = 1
+): { yearsInBusiness: number; establishedYear: number } {
+  const currentYear = new Date().getFullYear();
+
+  if (typeof explicitYears === "number" && Number.isFinite(explicitYears) && explicitYears > 0) {
+    const years = Math.floor(explicitYears);
+    return {
+      yearsInBusiness: years,
+      establishedYear: currentYear - years,
+    };
+  }
+
+  if (createdAt) {
+    const parsedYear = new Date(createdAt).getFullYear();
+    if (!isNaN(parsedYear)) {
+      return {
+        yearsInBusiness: Math.max(1, currentYear - parsedYear),
+        establishedYear: parsedYear,
+      };
+    }
+  }
+
+  return {
+    yearsInBusiness: fallbackYears,
+    establishedYear: currentYear - fallbackYears,
+  };
 }
 
 export interface Category {
@@ -124,7 +165,7 @@ export function getAllCategoriesSync(): Category[] {
 
 // ── Async Data Access API functions ──
 export async function getProducts(category?: string | null, searchQuery?: string | null): Promise<Product[]> {
-  let query = supabase.from('products').select('*, suppliers(company_name, location, logo_url, created_at)').eq('status', 'Active').order('created_at', { ascending: false });
+  let query = supabase.from('products').select('*, suppliers(*)').eq('status', 'Active').order('created_at', { ascending: false });
   
   if (category) {
     if (category === "Mining Equipment" || category === "Mining Tools") {
@@ -158,7 +199,13 @@ export async function getProducts(category?: string | null, searchQuery?: string
       name: p.suppliers.company_name || 'Verified Supplier',
       location: p.suppliers.location || 'Unknown',
       logo_url: p.suppliers.logo_url || null,
-      created_at: p.suppliers.created_at || new Date().toISOString()
+      created_at: p.suppliers.created_at || new Date().toISOString(),
+      phone: p.suppliers.phone || undefined,
+      email: p.suppliers.email || undefined,
+      description: p.suppliers.description || undefined,
+      export_countries: Array.isArray(p.suppliers.export_countries) ? p.suppliers.export_countries : undefined,
+      main_products: p.suppliers.main_products || undefined,
+      years_in_business: typeof p.suppliers.years_in_business === 'number' ? p.suppliers.years_in_business : undefined,
     } : undefined,
     description: p.description,
     unit: p.unit,
@@ -173,7 +220,7 @@ export async function getProducts(category?: string | null, searchQuery?: string
 export async function getProductBySlug(slug: string): Promise<Product | undefined> {
   const { data, error } = await supabase
     .from('products')
-    .select('*, suppliers(company_name, location, logo_url, created_at)')
+    .select('*, suppliers(*)')
     .eq('slug', slug)
     .single();
     
@@ -193,7 +240,13 @@ export async function getProductBySlug(slug: string): Promise<Product | undefine
       name: data.suppliers.company_name || 'Verified Supplier',
       location: data.suppliers.location || 'Unknown',
       logo_url: data.suppliers.logo_url || null,
-      created_at: data.suppliers.created_at || new Date().toISOString()
+      created_at: data.suppliers.created_at || new Date().toISOString(),
+      phone: data.suppliers.phone || undefined,
+      email: data.suppliers.email || undefined,
+      description: data.suppliers.description || undefined,
+      export_countries: Array.isArray(data.suppliers.export_countries) ? data.suppliers.export_countries : undefined,
+      main_products: data.suppliers.main_products || undefined,
+      years_in_business: typeof data.suppliers.years_in_business === 'number' ? data.suppliers.years_in_business : undefined,
     } : undefined,
     description: data.description,
     unit: data.unit,
@@ -212,7 +265,7 @@ export async function getCategories(): Promise<Category[]> {
 export async function getRecommendedProducts(currentProductSlug: string, limit: number = 4): Promise<Product[]> {
   const { data, error } = await supabase
     .from('products')
-    .select('*, suppliers(company_name)')
+    .select('*, suppliers(*)')
     .eq('status', 'Active')
     .neq('slug', currentProductSlug)
     .limit(limit);
@@ -221,11 +274,23 @@ export async function getRecommendedProducts(currentProductSlug: string, limit: 
   
   return data.map((p: any) => ({
     id: p.id,
+    supplier_id: p.supplier_id,
     title: p.title,
     price: p.price ? `$${p.price} ${p.unit ? `/ ${p.unit}` : ''}` : 'Contact for price',
     category: p.category,
     slug: p.slug,
     image: p.image_url || "/products/product1.jpg",
-    supplier: p.suppliers?.company_name || 'Verified Supplier'
+    supplier: p.suppliers?.company_name || 'Verified Supplier',
+    supplier_details: p.suppliers ? {
+      id: p.supplier_id,
+      name: p.suppliers.company_name || 'Verified Supplier',
+      location: p.suppliers.location || 'Unknown',
+      logo_url: p.suppliers.logo_url || null,
+      created_at: p.suppliers.created_at || new Date().toISOString(),
+      years_in_business: typeof p.suppliers.years_in_business === 'number' ? p.suppliers.years_in_business : undefined,
+    } : undefined,
+    unit: p.unit,
+    extra_images: p.extra_images || [],
+    specifications: p.specifications || [],
   }));
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { getDefaultSupplier } from "@/lib/data";
+import { getDefaultSupplier, resolveSupplierExperience } from "@/lib/data";
 import VerifiedBadge from "@/components/supplier/VerifiedBadge";
 import SupplierStats from "@/components/supplier/SupplierStats";
 import ContactSellerModal from "@/components/ContactSellerModal";
@@ -12,6 +12,10 @@ interface SupplierProfileProps {
     location: string;
     logo_url: string | null;
     created_at: string;
+    description?: string;
+    export_countries?: string[];
+    main_products?: string;
+    years_in_business?: number;
   };
   productId?: string;
   productTitle?: string;
@@ -26,15 +30,36 @@ export default function SupplierProfile({
 }: SupplierProfileProps) {
   const defaultSupplier = getDefaultSupplier();
   const [isContactOpen, setIsContactOpen] = useState(false);
+
+  const companyName = supplierDetails?.name || defaultSupplier.name;
+  const companyLocation = supplierDetails?.location && supplierDetails.location !== 'Unknown'
+    ? supplierDetails.location
+    : defaultSupplier.country;
+  const experience = resolveSupplierExperience(
+    supplierDetails?.years_in_business,
+    supplierDetails?.created_at,
+    defaultSupplier.yearsInBusiness
+  );
   
   const supplier = {
     ...defaultSupplier,
-    name: supplierDetails?.name || defaultSupplier.name,
-    country: supplierDetails?.location || defaultSupplier.country,
+    name: companyName,
+    country: companyLocation,
     city: supplierDetails?.location ? '' : defaultSupplier.city,
-    yearsInBusiness: supplierDetails?.created_at 
-      ? Math.max(1, new Date().getFullYear() - new Date(supplierDetails.created_at).getFullYear()) 
-      : defaultSupplier.yearsInBusiness,
+    yearsInBusiness: experience.yearsInBusiness,
+    establishedYear: experience.establishedYear,
+    exportCountries:
+      supplierDetails?.export_countries && supplierDetails.export_countries.length > 0
+        ? supplierDetails.export_countries
+        : defaultSupplier.exportCountries,
+    mainProducts:
+      supplierDetails?.main_products?.trim()
+        ? supplierDetails.main_products
+        : defaultSupplier.mainProducts,
+    description:
+      supplierDetails?.description?.trim()
+        ? supplierDetails.description
+        : `${companyName} is a verified B2B supplier on KifaruTrade operating from ${companyLocation}. Contact the supplier directly for full company credentials, manufacturing capacity, and tailored quotations.`,
   };
 
   return (
@@ -49,11 +74,11 @@ export default function SupplierProfile({
 
       {/* Supplier Card */}
       <div className="border border-gray-200 rounded-xl overflow-hidden bg-white">
-        {/* Card Header with gradient */}
-        <div className="bg-gradient-to-r from-[#084C41] to-[#0a6b5a] px-6 py-8 text-white">
+        {/* Card Header */}
+        <div className="bg-white border-b border-gray-100 px-6 py-8">
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
             {/* Avatar */}
-            <div className="w-16 h-16 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center text-2xl font-bold text-white border border-white/30 shrink-0 overflow-hidden">
+            <div className="w-16 h-16 rounded-xl bg-gray-50 flex items-center justify-center text-2xl font-bold text-gray-700 border border-gray-200 shrink-0 overflow-hidden">
               {supplierDetails?.logo_url ? (
                 <img src={supplierDetails.logo_url} alt={supplier.name} className="w-full h-full object-cover" />
               ) : (
@@ -64,9 +89,9 @@ export default function SupplierProfile({
             {/* Name & Verification */}
             <div className="flex-1">
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-                <h3 className="text-lg font-bold">{supplier.name}</h3>
+                <h3 className="text-lg font-bold text-gray-900">{supplier.name}</h3>
                 {supplier.verified && (
-                  <span className="inline-flex items-center gap-1.5 bg-white/20 backdrop-blur-sm text-white text-xs font-semibold px-3 py-1 rounded-full border border-white/30 w-fit">
+                  <span className="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 text-xs font-semibold px-3 py-1 rounded-full border border-emerald-200 w-fit">
                     <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
                     </svg>
@@ -74,7 +99,7 @@ export default function SupplierProfile({
                   </span>
                 )}
               </div>
-              <p className="text-sm text-white/80 mt-1">
+              <p className="text-sm text-gray-500 mt-1">
                 {supplier.countryFlag} {supplier.city ? `${supplier.city}, ` : ''}{supplier.country} &nbsp;·&nbsp; {supplier.yearsInBusiness} years in business
               </p>
             </div>
@@ -126,29 +151,20 @@ export default function SupplierProfile({
           {/* Description */}
           <div>
             <p className="text-xs text-gray-500 uppercase tracking-wider font-medium mb-2">About the Company</p>
-            <p className="text-sm text-gray-600 leading-relaxed">{supplier.description}</p>
+            <p className="text-sm text-gray-600 leading-relaxed whitespace-pre-line">{supplier.description}</p>
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex flex-col sm:flex-row gap-3 pt-2">
+          {/* Action Button */}
+          <div className="pt-4 border-t border-gray-100 flex justify-start">
             <button 
               onClick={() => setIsContactOpen(true)}
-              className="flex-1 bg-[#F36A1B] hover:bg-[#d95a12] text-white font-semibold text-sm px-6 py-3 rounded-lg transition-colors duration-200 cursor-pointer flex items-center justify-center gap-2 shadow-sm"
+              className="w-full sm:w-auto bg-[#F36A1B] hover:bg-[#d95a12] text-white font-semibold text-sm px-7 py-2.5 rounded-lg transition-colors duration-200 cursor-pointer inline-flex items-center justify-center gap-2 shadow-sm hover:shadow"
             >
               <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
               </svg>
               Contact Supplier
             </button>
-            <a 
-              href={`mailto:${defaultSupplier.email || 'support@kifarutrade.com'}?subject=Inquiry%20regarding%20${encodeURIComponent(productTitle || supplier.name)}`}
-              className="flex-1 border-2 border-[#084C41] text-[#084C41] hover:bg-[#084C41] hover:text-white font-semibold text-sm px-6 py-3 rounded-lg transition-colors duration-200 cursor-pointer flex items-center justify-center gap-2 text-center"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-              </svg>
-              Direct Email
-            </a>
           </div>
         </div>
       </div>

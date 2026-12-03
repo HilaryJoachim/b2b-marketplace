@@ -21,7 +21,9 @@ import {
   Upload,
   CheckCircle2,
   X,
-  ChevronRight
+  ChevronRight,
+  Trash2,
+  RotateCcw
 } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useSupplierAuth } from '@/context/SupplierAuthContext';
@@ -37,8 +39,12 @@ export default function AllLeadsPage() {
 
 function AllLeadsContent() {
   const [activeTab, setActiveTab] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedLeadId, setSelectedLeadId] = useState<string | number | null>(null);
   const selectedLeadIdRef = useRef<string | number | null>(null);
+  const hasAutoSelectedRef = useRef(false);
+  const prevLeadIdRef = useRef<string | number | null>(null);
+  const prevMsgCountRef = useRef<number>(0);
   
   const [leads, setLeads] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,6 +52,19 @@ function AllLeadsContent() {
   const [messageInput, setMessageInput] = useState('');
   const [sending, setSending] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Delete & 5-second Undo state
+  const [pendingDelete, setPendingDelete] = useState<{
+    lead: any;
+    index: number;
+    secondsLeft: number;
+    wasSelected: boolean;
+  } | null>(null);
+  const pendingDeleteRef = useRef<{ lead: any; index: number; wasSelected: boolean } | null>(null);
+  const pendingDeleteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingDeleteIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pendingDeleteIdsRef = useRef<Set<string>>(new Set());
+  const permanentlyDeletedIdsRef = useRef<Set<string>>(new Set());
 
   // Quote modal state
   const [quoteModalOpen, setQuoteModalOpen] = useState(false);
@@ -60,13 +79,25 @@ function AllLeadsContent() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { supplierUser } = useSupplierAuth();
+  const supplierUserIdRef = useRef<string | undefined>(supplierUser?.id);
   const searchParams = useSearchParams();
   const queryLeadId = searchParams.get('leadId');
 
-  // Keep ref synchronized with state
+  // Keep refs synchronized with state
   useEffect(() => {
     selectedLeadIdRef.current = selectedLeadId;
   }, [selectedLeadId]);
+
+  useEffect(() => {
+    supplierUserIdRef.current = supplierUser?.id;
+    if (!supplierUser?.id || typeof window === 'undefined') return;
+    try {
+      const saved = localStorage.getItem(`kifaru_deleted_leads_${supplierUser.id}`);
+      if (saved) {
+        permanentlyDeletedIdsRef.current = new Set(JSON.parse(saved));
+      }
+    } catch {}
+  }, [supplierUser?.id]);
 
   // Mark lead as read both in state and in Supabase
   const markLeadAsRead = async (leadId: string | number) => {
@@ -76,7 +107,7 @@ function AllLeadsContent() {
     setLeads(prev => prev.map(l => String(l.id) === String(leadId) ? { ...l, unreadCount: 0 } : l));
 
     // Persist to Supabase so it stays read
-    if (supplierUser?.id !== 'sup_demo_001') {
+    if (supplierUserIdRef.current && supplierUserIdRef.current !== 'sup_demo_001') {
       try {
         await supabase
           .from('leads')
@@ -87,6 +118,136 @@ function AllLeadsContent() {
       }
     }
   };
+
+  // Synchronously update ref + state so polling/realtime never overrides user selection
+  const selectLead = (id: string | number | null) => {
+    selectedLeadIdRef.current = id;
+    setSelectedLeadId(id);
+    if (id) {
+      hasAutoSelectedRef.current = true;
+      markLeadAsRead(id);
+    }
+  };
+
+  const clearPendingDeleteTimers = () => {
+    if (pendingDeleteTimerRef.current) {
+      clearTimeout(pendingDeleteTimerRef.current);
+      pendingDeleteTimerRef.current = null;
+    }
+    if (pendingDeleteIntervalRef.current) {
+      clearInterval(pendingDeleteIntervalRef.current);
+      pendingDeleteIntervalRef.current = null;
+    }
+  };
+
+  const finalizeDeleteLead = async (leadId: string | number) => {
+    const idStr = String(leadId);
+    permanentlyDeletedIdsRef.current.add(idStr);
+    pendingDeleteIdsRef.current.delete(idStr);
+
+    const activeSupplierId = supplierUserIdRef.current;
+    if (activeSupplierId && activeSupplierId !== 'sup_demo_001') {
+      try {
+        const { error } = await supabase
+          .from('leads')
+          .delete()
+          .eq('id', leadId);
+        if (error) {
+          console.error('Failed to permanently delete lead in Supabase:', error);
+        }
+      } catch (err) {
+        console.error('Failed to delete lead:', err);
+      }
+    }
+
+    if (activeSupplierId && typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(
+          `kifaru_deleted_leads_${activeSupplierId}`,
+          JSON.stringify(Array.from(permanentlyDeletedIdsRef.current))
+        );
+      } catch {}
+    }
+  };
+
+  const handleDeleteLead = (leadToDelete: any) => {
+    if (!leadToDelete) return;
+
+    // Finalize any existing pending deletion immediately before starting a new one
+    if (pendingDeleteRef.current) {
+      clearPendingDeleteTimers();
+      finalizeDeleteLead(pendingDeleteRef.current.lead.id);
+      pendingDeleteRef.current = null;
+    }
+
+    const idStr = String(leadToDelete.id);
+    const wasSelected = String(selectedLeadIdRef.current) === idStr;
+    const index = leads.findIndex(l => String(l.id) === idStr);
+
+    pendingDeleteIdsRef.current.add(idStr);
+
+    const remainingLeads = leads.filter(l => String(l.id) !== idStr);
+    setLeads(remainingLeads);
+
+    if (wasSelected) {
+      if (remainingLeads.length > 0 && typeof window !== 'undefined' && window.innerWidth >= 768) {
+        selectLead(remainingLeads[0].id);
+      } else {
+        selectLead(null);
+      }
+    }
+
+    const payload = { lead: leadToDelete, index: index >= 0 ? index : 0, wasSelected };
+    pendingDeleteRef.current = payload;
+    setPendingDelete({ ...payload, secondsLeft: 5 });
+
+    pendingDeleteIntervalRef.current = setInterval(() => {
+      setPendingDelete(prev => prev ? { ...prev, secondsLeft: Math.max(1, prev.secondsLeft - 1) } : null);
+    }, 1000);
+
+    pendingDeleteTimerRef.current = setTimeout(() => {
+      clearPendingDeleteTimers();
+      const item = pendingDeleteRef.current;
+      pendingDeleteRef.current = null;
+      setPendingDelete(null);
+      if (item) {
+        finalizeDeleteLead(item.lead.id);
+      }
+    }, 5000);
+  };
+
+  const handleUndoDelete = () => {
+    const item = pendingDeleteRef.current;
+    if (!item) return;
+
+    clearPendingDeleteTimers();
+    const idStr = String(item.lead.id);
+    pendingDeleteIdsRef.current.delete(idStr);
+    pendingDeleteRef.current = null;
+    setPendingDelete(null);
+
+    setLeads(prev => {
+      if (prev.some(l => String(l.id) === idStr)) return prev;
+      const next = [...prev];
+      const insertAt = Math.min(item.index, next.length);
+      next.splice(insertAt, 0, item.lead);
+      return next;
+    });
+
+    if (item.wasSelected) {
+      selectLead(item.lead.id);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearPendingDeleteTimers();
+      if (pendingDeleteRef.current) {
+        finalizeDeleteLead(pendingDeleteRef.current.lead.id);
+        pendingDeleteRef.current = null;
+      }
+    };
+  }, []);
 
   // When selectedLeadId is set, mark it as read immediately
   useEffect(() => {
@@ -151,7 +312,12 @@ function AllLeadsContent() {
       const { data, error } = await query;
 
       if (data && data.length > 0) {
-        const mappedLeads = data.map((lead: any) => {
+        const visibleRows = data.filter((lead: any) => {
+          const idStr = String(lead.id);
+          return !pendingDeleteIdsRef.current.has(idStr) && !permanentlyDeletedIdsRef.current.has(idStr);
+        });
+
+        const mappedLeads = visibleRows.map((lead: any) => {
           const msgs = parseMessages(lead);
           const initials = (lead.buyer_name || 'Buyer').substring(0, 2).toUpperCase();
           const avatarColors = [
@@ -190,16 +356,14 @@ function AllLeadsContent() {
 
         setLeads(mappedLeads);
 
-        // Auto-select query lead or first lead if on desktop
-        if (queryLeadId) {
-          setSelectedLeadId(queryLeadId);
-          markLeadAsRead(queryLeadId);
-        } else if (!selectedLeadId && mappedLeads.length > 0 && typeof window !== 'undefined' && window.innerWidth >= 768) {
-          setSelectedLeadId(mappedLeads[0].id);
-          markLeadAsRead(mappedLeads[0].id);
+        // Auto-select query lead or first lead ONCE on initial desktop load
+        if (queryLeadId && !hasAutoSelectedRef.current) {
+          selectLead(queryLeadId);
+        } else if (!selectedLeadIdRef.current && !hasAutoSelectedRef.current && mappedLeads.length > 0 && typeof window !== 'undefined' && window.innerWidth >= 768) {
+          selectLead(mappedLeads[0].id);
         } else if (selectedLeadIdRef.current) {
           // If the currently open lead has unread_count > 0 in DB, mark it read in Supabase
-          const currentLeadInDb = data.find((l: any) => String(l.id) === String(selectedLeadIdRef.current));
+          const currentLeadInDb = visibleRows.find((l: any) => String(l.id) === String(selectedLeadIdRef.current));
           if (currentLeadInDb && currentLeadInDb.unread_count > 0) {
             markLeadAsRead(currentLeadInDb.id);
           }
@@ -208,9 +372,13 @@ function AllLeadsContent() {
         // Fallback for demo account
         const res = await fetch('/api/messages');
         const demoData = await res.json();
-        setLeads(demoData);
-        if (!selectedLeadId && demoData.length > 0) {
-          setSelectedLeadId(demoData[0].id);
+        const visibleDemo = demoData.filter((lead: any) => {
+          const idStr = String(lead.id);
+          return !pendingDeleteIdsRef.current.has(idStr) && !permanentlyDeletedIdsRef.current.has(idStr);
+        });
+        setLeads(visibleDemo);
+        if (!selectedLeadIdRef.current && !hasAutoSelectedRef.current && visibleDemo.length > 0 && typeof window !== 'undefined' && window.innerWidth >= 768) {
+          selectLead(visibleDemo[0].id);
         }
       } else {
         setLeads([]);
@@ -223,6 +391,7 @@ function AllLeadsContent() {
   };
 
   useEffect(() => {
+    hasAutoSelectedRef.current = false;
     fetchLeads();
 
     // Subscribe to live Realtime updates on leads table
@@ -241,17 +410,32 @@ function AllLeadsContent() {
     };
   }, [supplierUser?.id, queryLeadId]);
 
-  // Scroll to bottom when messages update
-  useEffect(() => {
-    if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [selectedLeadId, leads]);
-
   const selectedLead = leads.find(l => String(l.id) === String(selectedLeadId));
 
+  // Scroll to bottom only when switching chats or receiving new messages
+  useEffect(() => {
+    const currentMsgCount = selectedLead?.messages?.length || 0;
+    const switchedLead = String(prevLeadIdRef.current) !== String(selectedLeadId);
+    const hasNewMessages = currentMsgCount > prevMsgCountRef.current;
+
+    if (messagesEndRef.current && (switchedLead || hasNewMessages)) {
+      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    prevLeadIdRef.current = selectedLeadId;
+    prevMsgCountRef.current = currentMsgCount;
+  }, [selectedLeadId, selectedLead?.messages?.length]);
+
   const filteredLeads = leads.filter(lead => {
-    if (activeTab === 'Unread') return lead.unreadCount > 0;
+    if (activeTab === 'Unread' && lead.unreadCount <= 0) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      return (
+        lead.name?.toLowerCase().includes(q) ||
+        lead.location?.toLowerCase().includes(q) ||
+        lead.snippet?.toLowerCase().includes(q)
+      );
+    }
     return true; 
   });
 
@@ -474,6 +658,8 @@ function AllLeadsContent() {
             </div>
             <input
               type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search conversations..."
               className="block w-full pl-10 pr-3 py-2.5 border border-transparent bg-gray-100 rounded-lg text-sm placeholder-gray-500 focus:outline-none focus:bg-white focus:border-[#f36a1b] focus:ring-1 focus:ring-[#f36a1b] transition-colors"
             />
@@ -523,11 +709,8 @@ function AllLeadsContent() {
               return (
                 <div 
                   key={lead.id}
-                  onClick={() => {
-                    setSelectedLeadId(lead.id);
-                    markLeadAsRead(lead.id);
-                  }}
-                  className={`p-4 border-b border-gray-50 cursor-pointer transition-colors flex gap-3 hover:bg-gray-50 ${
+                  onClick={() => selectLead(lead.id)}
+                  className={`group p-4 border-b border-gray-50 cursor-pointer transition-colors flex gap-3 hover:bg-gray-50 ${
                     isSelected ? 'bg-orange-50/50 border-l-4 border-l-[#f36a1b]' : 'bg-white'
                   }`}
                 >
@@ -542,9 +725,23 @@ function AllLeadsContent() {
                   <div className="flex-1 min-w-0">
                     <div className="flex justify-between items-start mb-0.5">
                       <h3 className="font-bold text-gray-900 truncate text-sm">{lead.name}</h3>
-                      <span className={`text-xs font-semibold shrink-0 ml-2 ${hasUnread ? 'text-[#f36a1b] font-bold' : 'text-gray-400'}`}>
-                        {lead.date}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                        <span className={`text-xs font-semibold ${hasUnread ? 'text-[#f36a1b] font-bold' : 'text-gray-400'}`}>
+                          {lead.date}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteLead(lead);
+                          }}
+                          title="Delete chat"
+                          aria-label={`Delete chat with ${lead.name}`}
+                          className="p-1 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-md opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                     
                     <div className="flex items-center text-xs text-gray-500 mb-1">
@@ -571,27 +768,25 @@ function AllLeadsContent() {
       </div>
 
       {/* Right Pane: Chat / Empty State */}
-      <div className={`${selectedLeadId ? 'flex' : 'hidden md:flex'} flex-1 flex-col relative bg-[#f5f7fa] overflow-hidden`}>
-        
-        {/* Subtle Background Pattern */}
-        <div 
-          className="absolute inset-0 opacity-[0.03] z-0 pointer-events-none"
-          style={{ 
-            backgroundImage: 'radial-gradient(#002d1b 2px, transparent 2px)', 
-            backgroundSize: '30px 30px' 
-          }}
-        ></div>
+      <div
+        className={`${selectedLeadId ? 'flex' : 'hidden md:flex'} flex-1 flex-col relative bg-[#efeae2] overflow-hidden`}
+        style={{
+          backgroundImage: "url('/images/whatsapp-chat-bg.jpg')",
+          backgroundRepeat: 'repeat',
+          backgroundSize: '420px auto',
+        }}
+      >
 
         {selectedLead ? (
           // Active Chat View
-          <div className="relative z-10 flex flex-col h-full w-full max-w-4xl mx-auto border-l border-r border-gray-100 bg-white/70 backdrop-blur-sm shadow-xl">
+          <div className="relative z-10 flex flex-col h-full w-full max-w-4xl mx-auto border-l border-r border-stone-200/80 shadow-xl">
             
             {/* Chat Header & Buyer Details */}
             <div className="bg-white border-b border-gray-200 px-4 sm:px-6 py-3 sm:py-4 shrink-0 flex items-center justify-between z-20 shadow-xs">
               <div className="flex items-center gap-2 sm:gap-4">
                 <button
                   type="button"
-                  onClick={() => setSelectedLeadId(null)}
+                  onClick={() => selectLead(null)}
                   className="md:hidden p-2 -ml-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg shrink-0 cursor-pointer"
                   aria-label="Back to leads list"
                 >
@@ -621,6 +816,16 @@ function AllLeadsContent() {
                   <span>Send Quote / PDF</span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => handleDeleteLead(selectedLead)}
+                  title="Delete chat"
+                  aria-label="Delete chat"
+                  className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 border border-gray-200 hover:border-red-200 rounded-xl transition-colors cursor-pointer shrink-0"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+
                 {/* Buyer Contact Info Panel */}
                 <div className="hidden lg:flex items-center gap-3 border-l border-gray-200 pl-3">
                   <div className="flex flex-col gap-1 text-xs text-gray-600">
@@ -638,10 +843,17 @@ function AllLeadsContent() {
             </div>
 
             {/* Chat History */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+            <div
+              className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#efeae2]"
+              style={{
+                backgroundImage: "url('/images/whatsapp-chat-bg.jpg')",
+                backgroundRepeat: 'repeat',
+                backgroundSize: '420px auto',
+              }}
+            >
               {/* Direct Reach Alert */}
               <div className="flex justify-center mb-6">
-                <div className="bg-emerald-50 text-emerald-800 border border-emerald-100 text-xs px-4 py-2 rounded-full flex items-center shadow-xs">
+                <div className="bg-white/90 text-emerald-900 border border-emerald-200/80 text-xs px-4 py-2 rounded-full flex items-center shadow-xs backdrop-blur-xs">
                   <Info className="w-4 h-4 mr-2 text-emerald-600" />
                   Buyer verified. You can exchange messages here or contact them via phone/email directly.
                 </div>
@@ -654,7 +866,7 @@ function AllLeadsContent() {
                   <div key={msg.id} className={`flex flex-col ${isBuyer ? 'items-start' : 'items-end'}`}>
                     
                     {/* Sender & Timestamp */}
-                    <span className="text-[10px] text-gray-400 font-medium mb-1 px-1">
+                    <span className="text-[10px] text-gray-600 font-medium mb-1 px-1">
                       {isBuyer ? selectedLead.name : 'You (Seller)'} &bull; {msg.timestamp}
                     </span>
                     
@@ -954,6 +1166,50 @@ function AllLeadsContent() {
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* 5-Second Undo Toast */}
+      {pendingDelete && (
+        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md bg-[#002d1b] text-white px-4 py-3 rounded-xl shadow-2xl border border-white/15 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-red-500/20 text-red-300 flex items-center justify-center shrink-0">
+              <Trash2 className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-semibold truncate">
+                Deleted chat with {pendingDelete.lead.name}
+              </p>
+              <p className="text-[11px] text-white/70">
+                Permanent removal in {pendingDelete.secondsLeft}s
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleUndoDelete}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#f36a1b] hover:bg-[#d95a12] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer shadow-xs"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Undo
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearPendingDeleteTimers();
+                const item = pendingDeleteRef.current;
+                pendingDeleteRef.current = null;
+                setPendingDelete(null);
+                if (item) finalizeDeleteLead(item.lead.id);
+              }}
+              aria-label="Dismiss"
+              className="p-1 text-white/60 hover:text-white rounded-md cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
       )}

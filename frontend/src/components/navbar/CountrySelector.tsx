@@ -1,9 +1,20 @@
 "use client";
 
 import { useState, useRef, useEffect, useMemo } from "react";
+import { ChevronDown, MapPin } from "lucide-react";
 import { useCountry, COUNTRIES } from "@/context/CountryContext";
 
-export default function CountrySelector() {
+interface CountrySelectorProps {
+  variant?: "deliver" | "currency";
+  align?: "left" | "right";
+  onDark?: boolean;
+}
+
+export default function CountrySelector({
+  variant = "deliver",
+  align = "left",
+  onDark = false,
+}: CountrySelectorProps) {
   const { country: selected, setCountry } = useCountry();
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -55,44 +66,62 @@ export default function CountrySelector() {
   return (
     <div ref={containerRef} className="relative">
       {/* Trigger Button */}
-      <button
-        onClick={handleToggle}
-        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
-        aria-expanded={isOpen}
-        aria-haspopup="listbox"
-        aria-label="Select delivery country"
-      >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          className="w-3.5 h-3.5 text-gray-400 shrink-0"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={1.5}
+      {variant === "currency" ? (
+        <button
+          type="button"
+          onClick={handleToggle}
+          className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+            onDark
+              ? "text-white hover:bg-white/10"
+              : "text-gray-700 hover:bg-gray-200/70"
+          }`}
+          aria-expanded={isOpen}
+          aria-haspopup="listbox"
+          aria-label="Select currency and country"
         >
-          <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
-          <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
-        </svg>
-        <span className="text-gray-400 hidden sm:inline">Deliver to</span>
-        <span className="font-semibold text-gray-800">
-          {selected.flag} {selected.name}
-        </span>
-        <span className="text-[10px] text-gray-400 hidden sm:inline">({selected.currency})</span>
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          className={`w-3 h-3 text-gray-400 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={2}
+          <span className="text-sm leading-none">{selected.flag}</span>
+          <span className={`font-semibold ${onDark ? "text-white" : "text-gray-800"}`}>
+            {selected.currency}
+          </span>
+          <ChevronDown
+            className={`w-3 h-3 transition-transform duration-200 ${
+              onDark ? "text-emerald-100" : "text-gray-500"
+            } ${isOpen ? "rotate-180" : ""}`}
+          />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={handleToggle}
+          className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-gray-100/85 hover:bg-gray-200/70 border border-gray-200/60 transition-colors cursor-pointer"
+          aria-expanded={isOpen}
+          aria-haspopup="listbox"
+          aria-label="Select delivery country"
         >
-          <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
-        </svg>
-      </button>
+          <MapPin className="w-4 h-4 text-[#084C41] shrink-0" strokeWidth={1.9} />
+          <div className="text-left leading-tight">
+            <span className="block text-[10px] text-gray-500 font-normal">
+              Deliver to
+            </span>
+            <span className="block text-xs font-bold text-gray-900 whitespace-nowrap">
+              {selected.flag} {selected.name}
+            </span>
+          </div>
+          <ChevronDown
+            className={`w-3.5 h-3.5 text-gray-500 shrink-0 transition-transform duration-200 ${
+              isOpen ? "rotate-180" : ""
+            }`}
+          />
+        </button>
+      )}
 
       {/* Dropdown */}
       {isOpen && (
-        <div className="absolute top-full left-0 mt-1.5 w-64 bg-white rounded-xl shadow-xl border border-gray-200 overflow-hidden z-[60] animate-[fadeIn_0.12s_ease-out]">
+        <div
+          className={`absolute top-full mt-1.5 w-64 bg-white rounded-xl shadow-xl border border-gray-200 overflow-hidden z-[60] animate-[fadeIn_0.12s_ease-out] ${
+            align === "right" ? "right-0" : "left-0"
+          }`}
+        >
           {/* Search Input */}
           <div className="px-3 pt-3 pb-2">
             <div className="relative">

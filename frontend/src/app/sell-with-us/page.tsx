@@ -6,10 +6,13 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/utils/supabase/client';
 import { useSupplierAuth } from '@/context/SupplierAuthContext';
+import { useAuth } from '@/context/AuthContext';
+import { checkEmailRole } from '@/lib/authRoleCheck';
 
 export default function SellWithUsPage() {
   const router = useRouter();
   const { supplierLogin } = useSupplierAuth();
+  const { user: buyerUser } = useAuth();
   const [isLogin, setIsLogin] = useState(false);
 
   const [formData, setFormData] = useState({
@@ -41,6 +44,16 @@ export default function SellWithUsPage() {
     setStatus('loading');
     setErrorMessage('');
 
+    const targetEmail = (isLogin ? loginData.email : formData.email).trim().toLowerCase();
+
+    if (buyerUser?.email && targetEmail === buyerUser.email.trim().toLowerCase()) {
+      setStatus('error');
+      setErrorMessage(
+        'This email is currently registered as a buyer account. Buyer emails cannot be used for seller accounts. Please use a separate business email.'
+      );
+      return;
+    }
+
     if (isLogin) {
       const res = await supplierLogin(loginData.email, loginData.password);
       if (res.success) {
@@ -53,6 +66,18 @@ export default function SellWithUsPage() {
     }
 
     try {
+      const { isBuyer, isSupplier } = await checkEmailRole(supabase, targetEmail);
+      if (isBuyer) {
+        throw new Error(
+          'This email is already registered as a buyer account. Buyer emails cannot be registered as sellers. Please use a different business email.'
+        );
+      }
+      if (isSupplier) {
+        throw new Error(
+          'A seller account is already registered with this email. Please switch to the Login tab.'
+        );
+      }
+
       // Send the official verification link email via our registration endpoint
       const registerRes = await fetch('/api/auth/register', {
         method: 'POST',
@@ -196,6 +221,12 @@ export default function SellWithUsPage() {
               Login
             </button>
           </div>
+
+          {buyerUser && (
+            <div className="bg-amber-50 border border-amber-200 text-amber-900 px-4 py-3 rounded-xl mb-5 text-xs sm:text-sm leading-relaxed">
+              Signed in as buyer <strong className="font-semibold">{buyerUser.email}</strong>. Buyer emails cannot be used for seller accounts — please register or sign in with a separate business email.
+            </div>
+          )}
 
           {errorMessage && (
             <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mb-6 text-sm flex items-center gap-2">

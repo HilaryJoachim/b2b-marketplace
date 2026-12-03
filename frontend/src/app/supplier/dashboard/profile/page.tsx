@@ -41,6 +41,17 @@ export default function SupplierProfilePage() {
   // Edit modes
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [isEditingBusiness, setIsEditingBusiness] = useState(false);
+  const [isEditingAbout, setIsEditingAbout] = useState(false);
+  const [isSavingAbout, setIsSavingAbout] = useState(false);
+  const [aboutFeedback, setAboutFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  // About Company Form State (shown publicly on product pages under "About the Company")
+  const [aboutForm, setAboutForm] = useState({
+    description: '',
+    exportCountries: '',
+    mainProducts: '',
+    yearsInBusiness: '',
+  });
 
   // Logo state
   const [logoUrl, setLogoUrl] = useState<string>('');
@@ -103,7 +114,7 @@ export default function SupplierProfilePage() {
       try {
         const { data, error } = await supabase
           .from('suppliers')
-          .select('name, company_name, phone, location, logo_url')
+          .select('*')
           .eq('id', supplierUser.id)
           .single();
 
@@ -115,6 +126,17 @@ export default function SupplierProfilePage() {
             phone: data.phone || prev.phone,
             address: data.location || prev.address,
           }));
+          setAboutForm({
+            description: data.description || '',
+            exportCountries: Array.isArray(data.export_countries)
+              ? data.export_countries.join(', ')
+              : '',
+            mainProducts: data.main_products || '',
+            yearsInBusiness:
+              typeof data.years_in_business === 'number' && data.years_in_business > 0
+                ? String(data.years_in_business)
+                : '',
+          });
           if (data.logo_url) {
             setLogoUrl(data.logo_url);
           }
@@ -264,6 +286,109 @@ export default function SupplierProfilePage() {
   };
   
   const handleBusinessSave = () => setIsEditingBusiness(false);
+
+  const handleAboutSave = async () => {
+    if (!supplierUser) return;
+    setAboutFeedback(null);
+
+    if (supplierUser.id === 'sup_demo_001') {
+      setIsEditingAbout(false);
+      setAboutFeedback({ type: 'success', message: 'Company description updated.' });
+      return;
+    }
+
+    const parsedMarkets = aboutForm.exportCountries
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+
+    const parsedYearsNum = Number(aboutForm.yearsInBusiness.trim());
+    const validYears =
+      aboutForm.yearsInBusiness.trim() && Number.isFinite(parsedYearsNum) && parsedYearsNum > 0
+        ? Math.min(150, Math.floor(parsedYearsNum))
+        : null;
+
+    setIsSavingAbout(true);
+    try {
+      const fullPayload = {
+        description: aboutForm.description.trim() || null,
+        export_countries: parsedMarkets.length > 0 ? parsedMarkets : null,
+        main_products: aboutForm.mainProducts.trim() || null,
+        years_in_business: validYears,
+      };
+
+      const { error } = await supabase
+        .from('suppliers')
+        .update(fullPayload)
+        .eq('id', supplierUser.id);
+
+      if (error) {
+        // Fallback: if `years_in_business` column hasn't been added yet, still save description/markets/products
+        const isColumnMissing =
+          error.code === 'PGRST204' ||
+          error.code === '42703' ||
+          error.message?.toLowerCase().includes('column');
+
+        if (isColumnMissing) {
+          const { error: baseErr } = await supabase
+            .from('suppliers')
+            .update({
+              description: aboutForm.description.trim() || null,
+              export_countries: parsedMarkets.length > 0 ? parsedMarkets : null,
+              main_products: aboutForm.mainProducts.trim() || null,
+            })
+            .eq('id', supplierUser.id);
+
+          if (!baseErr && error.message?.includes('years_in_business')) {
+            setIsEditingAbout(false);
+            setAboutFeedback({
+              type: 'error',
+              message:
+                'Other company details saved, but `years_in_business` column is missing on `suppliers`. Run: ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS years_in_business INTEGER;',
+            });
+            return;
+          }
+
+          const { error: descOnlyErr } = await supabase
+            .from('suppliers')
+            .update({ description: aboutForm.description.trim() || null })
+            .eq('id', supplierUser.id);
+
+          if (!descOnlyErr) {
+            setIsEditingAbout(false);
+            setAboutFeedback({
+              type: 'success',
+              message: 'About the Company description saved.',
+            });
+            return;
+          }
+
+          setAboutFeedback({
+            type: 'error',
+            message:
+              'Database columns are missing on `suppliers`. Run: ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS description TEXT, ADD COLUMN IF NOT EXISTS export_countries TEXT[], ADD COLUMN IF NOT EXISTS main_products TEXT, ADD COLUMN IF NOT EXISTS years_in_business INTEGER;',
+          });
+          return;
+        }
+
+        setAboutFeedback({ type: 'error', message: error.message || 'Failed to save company description.' });
+        return;
+      }
+
+      setIsEditingAbout(false);
+      setAboutFeedback({
+        type: 'success',
+        message: 'About the Company saved! It will appear on your product pages.',
+      });
+    } catch (err: any) {
+      setAboutFeedback({
+        type: 'error',
+        message: err?.message || 'Error saving company details.',
+      });
+    } finally {
+      setIsSavingAbout(false);
+    }
+  };
 
   const renderInput = (label: string, fieldKey: string, verified = false) => (
     <InputField
@@ -615,6 +740,164 @@ export default function SupplierProfilePage() {
         {/* Right Column: Settings Forms */}
         <div className="lg:col-span-2 space-y-6">
           
+          {/* About the Company Section (Public Product Page Profile) */}
+          <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
+            <div className="border-b border-gray-100 p-6 flex justify-between items-center bg-gray-50/50">
+              <div>
+                <h3 className="text-lg font-bold text-[#002d1b] flex items-center gap-2">
+                  <Info className="w-5 h-5 text-[#f36a1b]" /> About the Company
+                </h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Shown publicly to buyers on your product pages under &ldquo;Supplier Profile&rdquo;.
+                </p>
+              </div>
+              {isEditingAbout ? (
+                <button
+                  type="button"
+                  onClick={handleAboutSave}
+                  disabled={isSavingAbout}
+                  className="text-sm font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1 bg-emerald-50 px-3 py-1.5 rounded-lg disabled:opacity-50 cursor-pointer"
+                >
+                  {isSavingAbout ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} Save
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAboutFeedback(null);
+                    setIsEditingAbout(true);
+                  }}
+                  className="text-sm font-semibold text-[#f36a1b] hover:text-[#d95a12] flex items-center gap-1 bg-orange-50 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                >
+                  <Edit2 className="w-3.5 h-3.5" /> Edit
+                </button>
+              )}
+            </div>
+
+            <div className="p-6 space-y-5">
+              {aboutFeedback && (
+                <div
+                  className={`px-4 py-3 rounded-xl text-xs sm:text-sm border ${
+                    aboutFeedback.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-red-50 border-red-200 text-red-700'
+                  }`}
+                >
+                  {aboutFeedback.message}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
+                  Company Description
+                </label>
+                {isEditingAbout ? (
+                  <textarea
+                    rows={4}
+                    value={aboutForm.description}
+                    onChange={(e) => setAboutForm((prev) => ({ ...prev, description: e.target.value }))}
+                    placeholder="Introduce your business, manufacturing capacity, quality certifications, and key markets served..."
+                    className="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#f36a1b]/20 focus:border-[#f36a1b] leading-relaxed"
+                  />
+                ) : (
+                  <div className="bg-gray-50/70 border border-gray-100 rounded-xl p-4">
+                    {aboutForm.description.trim() ? (
+                      <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">
+                        {aboutForm.description}
+                      </p>
+                    ) : (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <p className="text-sm text-gray-400">
+                          No company description added yet. Tell buyers about your factory, experience, and capabilities.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAboutFeedback(null);
+                            setIsEditingAbout(true);
+                          }}
+                          className="text-xs font-bold text-[#f36a1b] hover:underline flex items-center gap-1 bg-orange-50 px-3 py-1.5 rounded-lg shrink-0 w-fit cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Add Description
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                <div>
+                  <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">
+                    Main Products
+                  </label>
+                  {isEditingAbout ? (
+                    <input
+                      type="text"
+                      value={aboutForm.mainProducts}
+                      onChange={(e) => setAboutForm((prev) => ({ ...prev, mainProducts: e.target.value }))}
+                      placeholder="e.g. Heavy Machinery, Processing Lines"
+                      className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#f36a1b]/20 focus:border-[#f36a1b]"
+                    />
+                  ) : (
+                    <p className={`text-sm ${aboutForm.mainProducts.trim() ? 'text-gray-800 font-medium' : 'text-gray-400'}`}>
+                      {aboutForm.mainProducts.trim() || 'Not provided'}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">
+                    Export Markets
+                  </label>
+                  {isEditingAbout ? (
+                    <input
+                      type="text"
+                      value={aboutForm.exportCountries}
+                      onChange={(e) => setAboutForm((prev) => ({ ...prev, exportCountries: e.target.value }))}
+                      placeholder="e.g. Tanzania, Kenya, Uganda, DRC"
+                      className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#f36a1b]/20 focus:border-[#f36a1b]"
+                    />
+                  ) : (
+                    <p className={`text-sm ${aboutForm.exportCountries.trim() ? 'text-gray-800 font-medium' : 'text-gray-400'}`}>
+                      {aboutForm.exportCountries.trim() || 'Not provided'}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">
+                    Years in Business
+                  </label>
+                  {isEditingAbout ? (
+                    <div>
+                      <input
+                        type="number"
+                        min={1}
+                        max={150}
+                        value={aboutForm.yearsInBusiness}
+                        onChange={(e) => setAboutForm((prev) => ({ ...prev, yearsInBusiness: e.target.value }))}
+                        placeholder="e.g. 12"
+                        className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#f36a1b]/20 focus:border-[#f36a1b]"
+                      />
+                      {Number(aboutForm.yearsInBusiness) > 0 && (
+                        <p className="text-[11px] text-gray-400 mt-1">
+                          Est. {new Date().getFullYear() - Math.floor(Number(aboutForm.yearsInBusiness))}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <p className={`text-sm ${Number(aboutForm.yearsInBusiness) > 0 ? 'text-gray-800 font-medium' : 'text-gray-400'}`}>
+                      {Number(aboutForm.yearsInBusiness) > 0
+                        ? `${Math.floor(Number(aboutForm.yearsInBusiness))} ${Math.floor(Number(aboutForm.yearsInBusiness)) === 1 ? 'Year' : 'Years'} (Est. ${new Date().getFullYear() - Math.floor(Number(aboutForm.yearsInBusiness))})`
+                        : 'Not provided'}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Business Details Section */}
           <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
             <div className="border-b border-gray-100 p-6 flex justify-between items-center bg-gray-50/50">
@@ -710,7 +993,9 @@ function InputField({
           {isFilled ? value : 'Not provided'}
         </span>
         {verified && isFilled ? (
-           <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0" title="Verified" />
+           <span title="Verified">
+             <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0" />
+           </span>
         ) : !isFilled ? (
           <button 
             onClick={onEdit}
@@ -760,7 +1045,11 @@ function ProfileItem({
       <div className="mt-0.5">{icon}</div>
       <div className="flex items-center gap-1.5 flex-1">
         <span className="text-sm text-gray-700 leading-tight font-medium">{value || 'Not provided'}</span>
-        {verified && value && <CheckCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" title="Verified" />}
+        {verified && value && (
+          <span title="Verified">
+            <CheckCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+          </span>
+        )}
       </div>
     </div>
   );

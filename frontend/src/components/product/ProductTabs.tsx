@@ -3,8 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 
 const TABS = [
-  { id: "attributes", label: "Attributes" },
-  { id: "description", label: "Description" },
+  { id: "specifications", label: "Specifications" },
   { id: "supplier-profile", label: "Supplier Profile" },
 ] as const;
 
@@ -12,7 +11,7 @@ const TABS = [
 const SCROLL_OFFSET = 120;
 
 export default function ProductTabs() {
-  const [activeTab, setActiveTab] = useState<string>("attributes");
+  const [activeTab, setActiveTab] = useState<string>("specifications");
 
   const handleTabClick = (sectionId: string) => {
     setActiveTab(sectionId);

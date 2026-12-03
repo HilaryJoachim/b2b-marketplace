@@ -11,12 +11,40 @@ import { useRouter } from "next/navigation";
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB max per image
 const MAX_PDF_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB max for PDF brochure
 
+const STANDARD_SPEC_FIELDS = [
+  { key: "Production Capacity", placeholder: "e.g. 600 pcs/hr or 2 Ton" },
+  { key: "Drying System", placeholder: "e.g. Hot Press, Natural Air" },
+  { key: "Usage/Application", placeholder: "e.g. Production of disposable tableware, trays, etc." },
+  { key: "Material", placeholder: "e.g. Stainless Steel" },
+  { key: "Mould Dimensions L x W x H", placeholder: "e.g. Customizable (Standard: 400x400 mm)" },
+  { key: "Machine Type", placeholder: "e.g. Fully Automatic / Semi-Automatic (Optional)" },
+  { key: "Raw Material", placeholder: "e.g. Sugarcane Bagasse Pulp, Bamboo Pulp, Paper Pulp" },
+  { key: "Control Panel", placeholder: "e.g. PLC-based with safety interlocks" },
+  { key: "Country of Origin", placeholder: "e.g. Made in India, China, Kenya, etc." },
+  { key: "Deals In / Condition", placeholder: "e.g. New" },
+  { key: "Colour", placeholder: "e.g. Multi Color" },
+  { key: "Net Quantity", placeholder: "e.g. 1 Unit / Set" },
+];
+
+const QUICK_SUGGESTIONS = [
+  "Voltage / Power",
+  "Warranty",
+  "Automation Grade",
+  "Motor Power (HP/kW)",
+  "Frequency",
+  "Weight",
+  "Certification",
+  "Delivery Time",
+];
+
 export default function ProductUploadForm() {
   const [activeTab, setActiveTab] = useState<'basic' | 'specs'>('basic');
   const [score, setScore] = useState(0);
   const [formError, setFormError] = useState<string | null>(null);
   const [mediaError, setMediaError] = useState<string | null>(null);
-  const [specifications, setSpecifications] = useState<{key: string, value: string}[]>([]);
+  const [specifications, setSpecifications] = useState<{key: string, value: string, placeholder?: string}[]>(() =>
+    STANDARD_SPEC_FIELDS.map(f => ({ key: f.key, value: "", placeholder: f.placeholder }))
+  );
   
   const [title, setTitle] = useState('');
   const [price, setPrice] = useState('');
@@ -45,7 +73,8 @@ export default function ProductUploadForm() {
     if (description.length > 10) newScore += 20;
     if (imageFile) newScore += 20;
     if (extraImages.some(img => img !== null)) newScore += 10;
-    if (specifications.length > 0) newScore += 10;
+    const filledSpecsCount = specifications.filter(s => s.key.trim() && s.value.trim()).length;
+    if (filledSpecsCount > 0) newScore += Math.min(10, filledSpecsCount * 2);
     
     setScore(Math.min(100, newScore));
   }, [title, price, unit, description, imageFile, extraImages, specifications]);
@@ -479,16 +508,22 @@ export default function ProductUploadForm() {
 
           {activeTab === 'specs' && (
             <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
-              <div className="bg-blue-50 border border-blue-100 rounded-lg p-4 mb-4">
-                <h4 className="font-semibold text-blue-900 text-sm">Add Specifications</h4>
-                <p className="text-xs text-blue-700 mt-1">Products with detailed specifications get 40% more inquiries from buyers.</p>
+              <div className="bg-emerald-50 border border-emerald-100 rounded-lg p-4 mb-4 flex items-start gap-3">
+                <div className="p-1 bg-emerald-100 text-emerald-700 rounded-md shrink-0 mt-0.5">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="font-semibold text-emerald-950 text-sm">Industrial Product Specifications</h4>
+                  <p className="text-xs text-emerald-800 mt-0.5">
+                    Fill in the technical specifications below. Leave any non-applicable fields blank — only completed specifications will be saved and displayed to buyers.
+                  </p>
+                </div>
               </div>
               
-              <div className="space-y-4">
+              <div className="space-y-3.5">
                 {specifications.map((spec, index) => (
-                  <div key={index} className="flex gap-4 items-start">
-                    <div className="flex-1">
-                      <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1.5">Feature / Key</label>
+                  <div key={index} className="flex gap-3 items-center bg-gray-50/70 p-2.5 rounded-lg border border-gray-100 hover:border-gray-200 transition-colors">
+                    <div className="w-1/3 min-w-[140px] sm:min-w-[180px]">
                       <input 
                         type="text" 
                         value={spec.key}
@@ -497,44 +532,68 @@ export default function ProductUploadForm() {
                           newSpecs[index].key = e.target.value;
                           setSpecifications(newSpecs);
                         }}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" 
-                        placeholder="e.g. Brand" 
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white font-medium text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#f36a1b]" 
+                        placeholder="Specification Name" 
                       />
                     </div>
-                    <div className="flex-[2]">
-                      <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1.5">Value</label>
-                      <div className="flex gap-2">
-                        <input 
-                          type="text" 
-                          value={spec.value}
-                          onChange={(e) => {
-                            const newSpecs = [...specifications];
-                            newSpecs[index].value = e.target.value;
-                            setSpecifications(newSpecs);
-                          }}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" 
-                          placeholder="e.g. Sony" 
-                        />
-                        <button 
-                          onClick={() => {
-                            const newSpecs = specifications.filter((_, i) => i !== index);
-                            setSpecifications(newSpecs);
-                          }}
-                          className="p-2 text-red-500 hover:bg-red-50 rounded-lg border border-transparent hover:border-red-200 transition-colors"
-                        >
-                          <Trash2 className="w-5 h-5" />
-                        </button>
-                      </div>
+                    <div className="flex-1 flex gap-2 items-center">
+                      <input 
+                        type="text" 
+                        value={spec.value}
+                        onChange={(e) => {
+                          const newSpecs = [...specifications];
+                          newSpecs[index].value = e.target.value;
+                          setSpecifications(newSpecs);
+                        }}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-1 focus:ring-[#f36a1b]" 
+                        placeholder={spec.placeholder || "Enter value..."} 
+                      />
+                      <button 
+                        type="button"
+                        onClick={() => {
+                          const newSpecs = specifications.filter((_, i) => i !== index);
+                          setSpecifications(newSpecs);
+                        }}
+                        className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors shrink-0"
+                        title="Remove specification"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
                 ))}
               </div>
 
+              {/* Quick Suggestion Chips */}
+              <div className="space-y-2 pt-2 border-t border-gray-100">
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Quick Add Suggested Specs:</p>
+                <div className="flex flex-wrap gap-2">
+                  {QUICK_SUGGESTIONS.map((suggestion) => {
+                    const alreadyAdded = specifications.some(s => s.key.toLowerCase() === suggestion.toLowerCase());
+                    if (alreadyAdded) return null;
+                    return (
+                      <button
+                        key={suggestion}
+                        type="button"
+                        onClick={() => {
+                          setSpecifications([...specifications, { key: suggestion, value: "" }]);
+                        }}
+                        className="text-xs font-medium text-gray-700 bg-gray-100 hover:bg-orange-50 hover:text-[#f36a1b] hover:border-orange-200 px-3 py-1.5 rounded-full border border-gray-200 transition-colors flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3 text-[#f36a1b]" />
+                        {suggestion}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <button 
+                type="button"
                 onClick={() => setSpecifications([...specifications, {key: '', value: ''}])}
-                className="w-full py-2 border-2 border-dashed border-gray-300 text-gray-500 rounded-lg text-sm font-bold hover:bg-gray-50 hover:text-gray-700 hover:border-gray-400 transition-colors flex items-center justify-center gap-2"
+                className="w-full py-2.5 border-2 border-dashed border-gray-300 text-gray-600 rounded-lg text-sm font-bold hover:bg-gray-50 hover:text-gray-800 hover:border-gray-400 transition-colors flex items-center justify-center gap-2 cursor-pointer mt-2"
               >
-                <Plus className="w-4 h-4" /> Add Custom Specification
+                <Plus className="w-4 h-4" /> Add Custom Specification Field
               </button>
             </div>
           )}

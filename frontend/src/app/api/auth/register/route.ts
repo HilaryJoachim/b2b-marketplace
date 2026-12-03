@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
 import jwt from 'jsonwebtoken';
+import { createClient } from '@supabase/supabase-js';
+import { checkEmailRole } from '@/lib/authRoleCheck';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'fallback_secret_for_development';
 
@@ -13,9 +15,41 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
+    const cleanEmail = String(email).trim().toLowerCase();
+
+    // Enforce strict buyer/seller email separation before sending verification link
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (supabaseUrl && supabaseAnonKey) {
+      const supabaseServer = createClient(supabaseUrl, supabaseAnonKey, {
+        auth: { persistSession: false },
+      });
+      const { isBuyer, isSupplier } = await checkEmailRole(supabaseServer, cleanEmail);
+
+      if (isBuyer) {
+        return NextResponse.json(
+          {
+            error:
+              'This email is already registered as a buyer account. Buyer emails cannot be registered as sellers. Please use a different business email.',
+          },
+          { status: 409 }
+        );
+      }
+
+      if (isSupplier) {
+        return NextResponse.json(
+          {
+            error:
+              'A seller account is already registered with this email. Please sign in on the Login tab or via Supplier Login.',
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     // 1. Generate a verification token with user details
     const token = jwt.sign(
-      { email, companyName, country, phone, plan: 'STARTER_TRIAL' },
+      { email: cleanEmail, companyName, country, phone, plan: 'STARTER_TRIAL' },
       JWT_SECRET,
       { expiresIn: '24h' }
     );

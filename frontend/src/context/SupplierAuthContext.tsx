@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { supabase } from "@/utils/supabase/client";
+import { checkEmailRole } from "@/lib/authRoleCheck";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 export interface SupplierUser {
@@ -31,7 +32,10 @@ interface SupplierAuthContextType {
   ) => Promise<{ success: boolean; error?: string }>;
   supplierLogout: () => void;
   updateSupplierUser: (updates: Partial<SupplierUser>) => void;
-  registerSupplier: (user: SupplierUser, password?: string) => Promise<void> | void;
+  registerSupplier: (
+    user: SupplierUser,
+    password?: string
+  ) => Promise<{ success: boolean; error?: string }>;
   // Login modal controls
   isSupplierLoginOpen: boolean;
   openSupplierLogin: () => void;
@@ -52,12 +56,27 @@ export function SupplierAuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let mounted = true;
 
-    const fetchProfile = async (userId: string, email: string, userMeta?: Record<string, unknown>) => {
+    const fetchProfile = async (userId: string, email: string) => {
       try {
         const cleanEmail = email.trim().toLowerCase();
 
-        // 1. Check suppliers by UUID or email
-        let { data, error } = await supabase
+        // 1. Strictly reject buyer accounts — a buyer must never load into the seller portal
+        const [buyerByIdRes, roleStatus] = await Promise.all([
+          supabase.from('buyers').select('id').eq('id', userId).maybeSingle(),
+          checkEmailRole(supabase, cleanEmail),
+        ]);
+
+        if (buyerByIdRes.data || roleStatus.isBuyer) {
+          if (!mounted) return;
+          setSupplierUser(null);
+          if (typeof window !== 'undefined') {
+            localStorage.removeItem('kifaru_supplier_user');
+          }
+          return;
+        }
+
+        // 2. Check suppliers by UUID or email
+        let { data } = await supabase
           .from('suppliers')
           .select('*')
           .eq('id', userId)
@@ -72,9 +91,6 @@ export function SupplierAuthProvider({ children }: { children: ReactNode }) {
           data = byEmail;
         }
 
-        // If user is found in the suppliers table, load their profile.
-        // Otherwise, they are NOT a supplier (e.g. they may be a buyer).
-        // NEVER auto-create a supplier profile from an arbitrary user session!
         if (!mounted) return;
 
         if (data) {
@@ -117,15 +133,22 @@ export function SupplierAuthProvider({ children }: { children: ReactNode }) {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!mounted) return;
       if (session?.user) {
-        fetchProfile(session.user.id, session.user.email || '', session.user.user_metadata);
+        fetchProfile(session.user.id, session.user.email || '');
       } else {
-        // Fallback: Check localStorage if Supabase Auth session expired or loading
+        // Only allow demo session fallback if explicitly sup_demo_001; purge stale cached sessions
         if (typeof window !== 'undefined') {
           const stored = localStorage.getItem('kifaru_supplier_user');
           if (stored) {
             try {
-              setSupplierUser(JSON.parse(stored));
+              const parsed = JSON.parse(stored);
+              if (parsed?.id === 'sup_demo_001') {
+                setSupplierUser(parsed);
+              } else {
+                localStorage.removeItem('kifaru_supplier_user');
+                setSupplierUser(null);
+              }
             } catch {
+              localStorage.removeItem('kifaru_supplier_user');
               setSupplierUser(null);
             }
           } else {
@@ -148,9 +171,12 @@ export function SupplierAuthProvider({ children }: { children: ReactNode }) {
       (_event, session) => {
         if (!mounted) return;
         if (session?.user) {
-          fetchProfile(session.user.id, session.user.email || '', session.user.user_metadata);
+          fetchProfile(session.user.id, session.user.email || '');
         } else {
           setSupplierUser(null);
+          if (typeof window !== 'undefined') {
+            localStorage.removeItem('kifaru_supplier_user');
+          }
           setIsSupplierLoading(false);
         }
       }
@@ -170,7 +196,17 @@ export function SupplierAuthProvider({ children }: { children: ReactNode }) {
     ): Promise<{ success: boolean; error?: string }> => {
       const cleanEmail = email.trim().toLowerCase();
 
-      // 1. Authenticate with Supabase Auth
+      // 1. Pre-check: never allow buyer-registered emails to log in as a seller
+      const preCheck = await checkEmailRole(supabase, cleanEmail);
+      if (preCheck.isBuyer) {
+        return {
+          success: false,
+          error:
+            "This email is registered as a buyer account. Buyer emails cannot be used as seller accounts. Please register a separate business email via Sell With Us.",
+        };
+      }
+
+      // 2. Authenticate with Supabase Auth
       const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
         email: cleanEmail,
         password,
@@ -185,40 +221,28 @@ export function SupplierAuthProvider({ children }: { children: ReactNode }) {
 
       const user = authData.user;
 
-      // 2. Fetch or auto-heal profile in suppliers table
-      let { data: supplierProfile } = await supabase
-        .from('suppliers')
-        .select('*')
-        .eq('id', user.id)
-        .maybeSingle();
+      // 3. Re-verify they do NOT belong to buyers and DO have a real suppliers profile
+      const [{ data: buyerRecord }, { data: supplierById }, { data: supplierByEmail }] =
+        await Promise.all([
+          supabase.from('buyers').select('id').eq('id', user.id).maybeSingle(),
+          supabase.from('suppliers').select('*').eq('id', user.id).maybeSingle(),
+          supabase.from('suppliers').select('*').ilike('email', cleanEmail).maybeSingle(),
+        ]);
 
-      if (!supplierProfile) {
-        const { data: byEmail } = await supabase
-          .from('suppliers')
-          .select('*')
-          .ilike('email', cleanEmail)
-          .maybeSingle();
-        supplierProfile = byEmail;
-      }
+      const supplierProfile = supplierById || supplierByEmail;
 
-      if (!supplierProfile) {
-        const companyName = user.user_metadata?.company_name || user.user_metadata?.name || cleanEmail.split('@')[0];
-        const newRecord = {
-          id: user.id,
-          email: cleanEmail,
-          name: companyName,
-          company_name: companyName,
-          phone: user.user_metadata?.phone || null,
-          location: user.user_metadata?.country || null,
+      if (buyerRecord || !supplierProfile) {
+        await supabase.auth.signOut();
+        if (typeof window !== 'undefined') {
+          localStorage.removeItem('kifaru_supplier_user');
+        }
+        setSupplierUser(null);
+        return {
+          success: false,
+          error: buyerRecord
+            ? "This email belongs to a buyer account and cannot access the seller portal."
+            : "No seller account found for this email. Please register via Sell With Us using a dedicated business email.",
         };
-
-        const { data: created } = await supabase
-          .from('suppliers')
-          .upsert([newRecord], { onConflict: 'id' })
-          .select('*')
-          .maybeSingle();
-
-        supplierProfile = created || newRecord;
       }
 
       const loadedUser: SupplierUser = {
@@ -262,15 +286,34 @@ export function SupplierAuthProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const registerSupplier = useCallback(async (user: SupplierUser, password?: string) => {
-    let finalUser = { ...user };
-    const cleanEmail = (user.email || '').trim().toLowerCase();
+  const registerSupplier = useCallback(
+    async (
+      user: SupplierUser,
+      password?: string
+    ): Promise<{ success: boolean; error?: string }> => {
+      const cleanEmail = (user.email || '').trim().toLowerCase();
 
-    if (cleanEmail && password) {
+      if (!cleanEmail || !password) {
+        return { success: false, error: "Email and password are required." };
+      }
+
       try {
-        let targetId = '';
+        // Reject emails already registered as buyer or existing supplier
+        const { isBuyer, isSupplier } = await checkEmailRole(supabase, cleanEmail);
+        if (isBuyer) {
+          return {
+            success: false,
+            error: "This email is already registered as a buyer account. Buyer emails cannot be registered as sellers.",
+          };
+        }
+        if (isSupplier) {
+          return {
+            success: false,
+            error: "A seller account already exists for this email. Please sign in via Supplier Login.",
+          };
+        }
 
-        const { data: authData } = await supabase.auth.signUp({
+        const { data: authData, error: signUpError } = await supabase.auth.signUp({
           email: cleanEmail,
           password: password,
           options: {
@@ -284,49 +327,54 @@ export function SupplierAuthProvider({ children }: { children: ReactNode }) {
           }
         });
 
-        if (authData?.user?.id) {
-          targetId = authData.user.id;
-        } else {
-          // If already created, sign in to retrieve valid UUID
-          const { data: signInData } = await supabase.auth.signInWithPassword({
-            email: cleanEmail,
-            password: password,
-          });
-          if (signInData?.user?.id) {
-            targetId = signInData.user.id;
-          }
-        }
+        const hasExistingIdentity =
+          Array.isArray(authData?.user?.identities) && authData.user.identities.length === 0;
 
-        if (targetId) {
-          finalUser = {
-            ...user,
-            id: targetId,
-            email: cleanEmail,
+        if (signUpError || !authData?.user?.id || hasExistingIdentity) {
+          return {
+            success: false,
+            error:
+              signUpError?.message ||
+              "This email is already registered on KifaruTrade. Please use a separate email for your seller account.",
           };
-
-          await supabase
-            .from('suppliers')
-            .upsert([
-              {
-                id: targetId,
-                email: cleanEmail,
-                name: user.companyName || user.name || cleanEmail.split('@')[0],
-                company_name: user.companyName || user.name || cleanEmail.split('@')[0],
-                phone: user.phone || null,
-                location: user.location || null,
-              }
-            ], { onConflict: 'id' });
         }
-      } catch (err) {
+
+        const targetId = authData.user.id;
+        const { error: insertError } = await supabase
+          .from('suppliers')
+          .upsert([
+            {
+              id: targetId,
+              email: cleanEmail,
+              name: user.companyName || user.name || cleanEmail.split('@')[0],
+              company_name: user.companyName || user.name || cleanEmail.split('@')[0],
+              phone: user.phone || null,
+              location: user.location || null,
+            }
+          ], { onConflict: 'id' });
+
+        if (insertError) {
+          return { success: false, error: insertError.message || "Failed to create supplier profile." };
+        }
+
+        const finalUser: SupplierUser = {
+          ...user,
+          id: targetId,
+          email: cleanEmail,
+        };
+
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('kifaru_supplier_user', JSON.stringify(finalUser));
+        }
+        setSupplierUser(finalUser);
+        return { success: true };
+      } catch (err: any) {
         console.error("Failed to register supplier:", err);
+        return { success: false, error: err?.message || "Failed to register supplier." };
       }
-    }
-    
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('kifaru_supplier_user', JSON.stringify(finalUser));
-    }
-    setSupplierUser(finalUser);
-  }, []);
+    },
+    []
+  );
 
   // ── Modal Controls ──
   const openSupplierLogin = useCallback(() => {
